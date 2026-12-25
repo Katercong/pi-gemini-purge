@@ -1,23 +1,20 @@
 # Pi Gemini Purge 交接状态
 
-> 状态：**已恢复 P0 修复并完成真实 Pi 1.11.0 SDK 离线集成验收。** 本文件记录当前实现、测试覆盖、遗留边界与未执行项。
-> 测试只使用临时目录与本地 127.0.0.1 HTTP stub；未修改用户真实 `~/.pi` / `~/.dsh` 配置，未执行真实 Gemini 线网 A/B 评测。
+> 状态：**已完成 P0/P1/P2/P3 优化、全模型默认生效与 Pi 1.11.0 离线+线上实测验收。**
 
 ## 1. 当前状态
 
 - 版本：`pi-gemini-purge@0.4.0-pi.0`，Pi 扩展入口为 `lib/index.js`（`pi.extensions`）。
-- 已完成：PI 原生扩展生命周期、命名 system sections 注入、真实工具声明保真、流式拒答零泄漏重试、toolCall/toolResult 往返、可逆 runtime.streamSimple 包装、探针与禁用状态、CLI/管理命令、包清单与文档。
-- 诚实声明：尚无真实 Gemini 模型拒绝率/延迟/成本 A/B 数据；本地 stub 仅验证协议、状态机与 Pi SDK 集成。
+- 已完成：默认全模型生效（`DEFAULT_PROVIDERS = ['*']`、`DEFAULT_MODELS = ['*']`，保留显式白名单/排除过滤）、Named Sections 分级注入（`full`/`standard`/`lite`）、原生流恢复 + TUI 状态栏进度反馈 + `recovery_run_finish` 结构化遥测、可选 `refusalFailover`、`report` 统计命令与脚本，以及移除遗留 `lib/web.js` 瘦身。
 
 ## 2. 已完成修复与实现
 
-1. `lib/pi.js`：`session_start`/`session_shutdown`/`model_select`/`context_with_system`/`before_provider_request` 生命周期；幂等注入 `gemini_purge_head`/`gemini_purge_boost`/`gemini_purge_tail`/`gemini_purge_probe`（符合 Pi section 名称规则）；保留 `toolsAdded`/`toolsRemoved`；只匹配精确配置的 Gemini provider（默认 `aistudio`, `google`, `google-ai-ultra`, `google-vertex`, `gemini`）。
-2. `lib/pi-recovery.js`：`PiEventStream` 唯一终态与结果一致；`PiAccumulator` 支持 `thinking_*`、`text_*`、`toolcall_*` 累积；拒答重试不泄漏拒答文本、不伪造成功；429 failover、transport retry、长度续写、取消、空响应与工具声明保留均有单测覆盖。
+1. `lib/pi.js`：`session_start`/`session_shutdown`/`model_select`/`context_with_system`/`before_provider_request` 生命周期；按静态前置、动态后置顺序幂等注入 `gemini_purge_head`/`gemini_purge_boost`/`gemini_purge_tail`/`gemini_purge_probe`；工具续回合透传 `isToolContinuation`；重试期间更新 TUI 底栏 `setStatus` 并在结束后还原。
+2. `lib/pi-recovery.js`：`PiEventStream` 唯一终态；`PiAccumulator` 完整事件累积；两阶段 Commit Gate 零拒答泄漏；接入 `createRecoveryRun` 记录 `recovery_run_finish`（含 `outcome`/`durationMs`/`strategies`）；支持 429 failover、可选第 2+ 轮 `refusalFailover`、transport retry、长度续写与取消。
 3. `lib/pi-format.js`：PI `toolCall`/`toolResult`/image 消息往返投影；不注入合成字段；`sanitizePiRequest` 幂等。
-4. `lib/routing.js`：provider 精确匹配、model 边界匹配、通配符与排除规则；`DEFAULT_PROVIDERS` 已收敛为精确集合。
-5. `lib/core.js`：PI 独立数据目录（`~/.pi/agent/gemini-purge`，可用 `PI_GEMINI_PURGE_HOME` 覆盖）；状态/提示词/审计/探针/备份语义修复。
-6. `lib/pi-management.js` 与 `bin/pi-gemini-purge.js`：`/gemini-purge` 与 CLI 的启用、注入位置、重试、探针、备份回滚、审计、状态/自检命令。
-7. 遗留隔离：PI 主路径 `lib/index.js -> lib/pi.js -> lib/pi-format.js / lib/pi-recovery.js / lib/pi-management.js / lib/core.js` 未调用旧 DSH `streamWithRefusalRetry`、`observeStream`、`llm/stream` 或 `lib/web.js`。
+4. `lib/core.js`：默认 `DEFAULT_PROVIDERS = ['*']`、`DEFAULT_MODELS = ['*']`（保留 `GEMINI_PROVIDERS`/`GEMINI_MODELS` 供显式限缩）；新增 `OVERLAY_PROFILES`（`full`/`standard`/`lite`）、`LITE_PROMPT` 与 `refusalFailover`。
+5. `lib/pi-management.js` 与 `bin/pi-gemini-purge.js`：新增 `profile`、`refusal-failover`、`report [--days N]`、`import-dsh`，全量 CLI/斜杠命令统一。
+6. 遗留清理：已删除未用的 `lib/web.js`，`package.json` 打包清单纳入 `scripts/recovery-report.mjs` 并新增 `npm run report`。
 
 ## 3. 真实 Pi 1.11.0 SDK 离线集成验收
 

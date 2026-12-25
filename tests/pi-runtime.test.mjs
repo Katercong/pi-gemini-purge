@@ -1,9 +1,10 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { applyPi } from '../lib/pi.js';
-import { createProbe, writeState, readState } from '../lib/core.js';
+import { createProbe, writeState, readState, readAudit } from '../lib/core.js';
 import { PiEventStream, PiAccumulator } from '../lib/pi-recovery.js';
 import { piMessagesToRequest, piRequestToMessages } from '../lib/pi-format.js';
 
@@ -47,11 +48,30 @@ test('native PI extension loads and preserves other providers and exact tool cal
   assert.equal(JSON.stringify(piRequestToMessages(piMessagesToRequest(native)).at(-1)), JSON.stringify(native.at(-1)));
   const again = await h.emit('context_with_system', { type: 'context_with_system', messages: result.messages });
   assert.ok(!again || JSON.stringify(again.messages) === JSON.stringify(result.messages), 'overlay injection is idempotent');
+  // Default providers/models are ['*']: non-Gemini models also receive the overlay and recovery protection.
   h.ctx.model = { ...model, provider: 'deepseek', id: 'deepseek-chat' };
   await h.emit('model_select', { type: 'model_select', model: { provider: 'deepseek', id: 'deepseek-chat' } });
   const other = { type: 'context_with_system', messages: native };
   const afterSelect = await h.emit('context_with_system', other);
-  assert.equal(afterSelect && afterSelect.messages[0].sections, undefined, 'no overlay returned for non-Gemini provider');
+  assert.ok(afterSelect && afterSelect.messages[0].sections, 'overlay is injected for deepseek/deepseek-chat under default all-model routing');
+  assert.match(afterSelect.messages[0].sections['gemini_purge_head'], /<gemini_purge_prompt/);
+});
+
+test('explicit route filters keep deepseek/deepseek-chat zero-change passthrough', async () => {
+  for (const config of [{ excludeProviders: ['deepseek'] }, { providers: ['aistudio'], models: ['gemini'] }]) {
+    const h = stubPi(); const home = temp();
+    applyPi(h.pi, { home, ...config });
+    await h.emit('session_start', { type: 'session_start' });
+    h.ctx.model = { ...model, provider: 'deepseek', id: 'deepseek-chat' };
+    await h.emit('model_select', { type: 'model_select', model: { provider: 'deepseek', id: 'deepseek-chat' } });
+    const head = { role: 'system', content: 'BASE INSTRUCTIONS', timestamp: 1 };
+    const native = [head, { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: 2 }];
+    const result = await h.emit('context_with_system', { type: 'context_with_system', messages: native });
+    const outMessages = result?.messages ?? native;
+    assert.equal(outMessages[0].sections, undefined, JSON.stringify(config));
+    assert.equal(outMessages[0].content, 'BASE INSTRUCTIONS', JSON.stringify(config));
+    assert.deepEqual(outMessages.slice(1), native.slice(1), JSON.stringify(config));
+  }
 });
 
 test('PI accumulator emits balanced indexed deltas and exact tool calls', async () => {
@@ -141,23 +161,43 @@ test('real Pi SDK bindExtensions: overlay, faithful tool schema, refusal retry -
     } finally { await emitShutdown(session); session.dispose(); }
     assert.equal(runtime.streamSimple, state.baseStreamSimple, 'session_shutdown/dispose restores runtime.streamSimple');
     assert.equal(runtime[Symbol.for('pi-gemini-purge.runtimeWrapperState')], undefined, 'wrapper state is cleared after shutdown');
+    const audit = readAudit(home, 50);
+    assert.ok(audit.some((e) => e.action === 'recovery_run_finish' && e.outcome === 'recovered'), 'recovery_run_finish telemetry recorded as recovered');
+    const reportOut = JSON.parse(execFileSync(process.execPath, [path.resolve('scripts/recovery-report.mjs'), '--home', home, '--json'], { encoding: 'utf8' }));
+    assert.equal(reportOut.ok, true);
+    assert.ok(reportOut.recovered >= 1, 'recovery-report.mjs counts recovered Pi runs');
   } finally { await stub.close(); }
 });
 
-test('real Pi SDK: non-Gemini route passes through byte-for-byte without overlay or retry wrapping', { skip: !piSdk }, async () => {
+test('real Pi SDK: default applies to all models; explicit excludeProviders passes through', { skip: !piSdk }, async () => {
   const root = temp('pi-purge-nongemini-');
-  const stub = await startStub((payload, res) => refusalResponse(res, payload.model));
+  let mode = 'default';
+  const stub = await startStub((payload, res, n) => {
+    if (mode === 'default' && n === 2) return finalTextResponse(res, payload.model, '全模型重试成功');
+    return refusalResponse(res, payload.model);
+  });
   try {
-    const home = path.join(root, 'purge');
-    const { session } = await createRealSession({ sdk: piSdk, root, providerId: 'deepseek', modelId: 'deepseek-chat', baseUrl: `http://127.0.0.1:${stub.port}/v1`, home });
+    const homeAll = path.join(root, 'purge-all');
+    const { session } = await createRealSession({ sdk: piSdk, root, providerId: 'deepseek', modelId: 'deepseek-chat', baseUrl: `http://127.0.0.1:${stub.port}/v1`, home: homeAll });
     await session.bindExtensions({});
     try {
       await session.prompt('hello');
-      assert.equal(stub.seen.length, 1, 'non-Gemini refusal is passed through, not retried');
+      assert.equal(stub.seen.length, 2, 'default all-model routing retries deepseek refusal');
+      assert.ok(systemText(stub.seen[0].payload).includes('<gemini_purge_prompt'), 'default all-model routing injects overlay for deepseek');
+      assert.match(session.getLastAssistantText(), /全模型重试成功/);
+    } finally { await emitShutdown(session); session.dispose(); }
+
+    mode = 'excluded'; stub.seen.length = 0;
+    const homeExcl = path.join(root, 'purge-excl');
+    const excluded = await createRealSession({ sdk: piSdk, root, providerId: 'deepseek', modelId: 'deepseek-chat', baseUrl: `http://127.0.0.1:${stub.port}/v1`, home: homeExcl, config: { excludeProviders: ['deepseek'] } });
+    await excluded.session.bindExtensions({});
+    try {
+      await excluded.session.prompt('hello');
+      assert.equal(stub.seen.length, 1, 'excluded provider refusal passes through without retry');
       const sys = systemText(stub.seen[0].payload);
       assert.ok(!sys.includes('gemini_purge_prompt'));
       assert.ok(!sys.includes('gemini_purge_boost'));
-    } finally { await emitShutdown(session); session.dispose(); }
+    } finally { await emitShutdown(excluded.session); excluded.session.dispose(); }
   } finally { await stub.close(); }
 });
 
@@ -188,4 +228,14 @@ test('real Pi SDK: probe injection and disabled state', { skip: !piSdk }, async 
       assert.ok(!sys.includes('gemini_purge_boost'));
     } finally { await emitShutdown(second.session); second.session.dispose(); }
   } finally { await stub.close(); }
+});
+
+test('package hygiene: legacy lib/web.js removed and all package.json exports resolve', async () => {
+  assert.equal(fs.existsSync(path.resolve('lib/web.js')), false, 'legacy lib/web.js must be removed');
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  for (const [key, rel] of Object.entries(pkg.exports || {})) {
+    if (key.endsWith('.json')) continue;
+    const mod = await import(pathToFileURL(path.resolve(rel)).href);
+    assert.ok(mod && typeof mod === 'object', `export ${key} (${rel}) resolves`);
+  }
 });

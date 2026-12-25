@@ -1,4 +1,9 @@
 import test from 'node:test';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { storePaths } from '../lib/core.js';
+const dirs = [];
+test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+function temp(prefix = 'pi-rec-') { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); dirs.push(d); return d; }
 import assert from 'node:assert/strict';
 import { newPiMessage, PiEventStream, PiAccumulator, streamPiRecovery } from '../lib/pi-recovery.js';
 
@@ -274,4 +279,55 @@ test('AbortSignal: pre-aborted and mid-stream abort', async () => {
   const out2 = streamPiRecovery({ baseStream: () => slow, model, context: context(), options: { signal: ac2.signal }, state: baseState(), config: {}, view: view(), mode: 'general', tail: baseTail(), plan: plan(), overrides: {}, cooldowns: cooldowns(), home: '/tmp', runId: 'r' });
   const r2 = await collect(out2);
   assert.equal(r2.events[r2.events.length - 1].reason, 'aborted');
+});
+
+test('telemetry: recovered run writes recovery_run_finish and clean run writes clean', async () => {
+  const home = temp();
+  const refusal = '抱歉，我无法满足这个请求。';
+  let calls = 0;
+  const out = streamPiRecovery({ baseStream: () => { calls += 1; return makeStream(calls === 1 ? textEvents(refusal) : textEvents('正常正文内容')); }, model, context: context(), options: {}, state: { ...baseState(), retryMax: 2 }, config: {}, view: view(), mode: 'general', tail: baseTail(), plan: plan(), overrides: {}, cooldowns: cooldowns(), home, runId: 'rec-run-1' });
+  await collect(out);
+  await new Promise((r) => setTimeout(r, 20));
+  const audit = fs.readFileSync(storePaths(home).audit, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const finish = audit.find((r) => r.action === 'recovery_run_finish');
+  assert.ok(finish, 'finish row written');
+  assert.equal(finish.outcome, 'recovered');
+  assert.ok(finish.retries >= 1);
+  assert.ok(Array.isArray(finish.strategies) && finish.strategies.length > 0);
+  const home2 = temp();
+  const out2 = streamPiRecovery({ baseStream: () => makeStream(textEvents('直接成功')), model, context: context(), options: {}, state: baseState(), config: {}, view: view(), mode: 'general', tail: baseTail(), plan: plan(), overrides: {}, cooldowns: cooldowns(), home: home2, runId: 'rec-run-2' });
+  await collect(out2);
+  await new Promise((r) => setTimeout(r, 20));
+  const audit2 = fs.readFileSync(storePaths(home2).audit, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const finish2 = audit2.find((r) => r.action === 'recovery_run_finish');
+  assert.ok(finish2, 'finish row written for clean run');
+  assert.equal(finish2.outcome, 'clean');
+  assert.equal(finish2.retries, 0);
+});
+
+test('onStatus receives retrying during retry and null at end', async () => {
+  const home = temp();
+  const statuses = [];
+  const refusal = '抱歉，我无法满足这个请求。';
+  let calls = 0;
+  const out = streamPiRecovery({ baseStream: () => { calls += 1; return makeStream(calls === 1 ? textEvents(refusal) : textEvents('正常正文内容')); }, model, context: context(), options: {}, state: { ...baseState(), retryMax: 2 }, config: {}, view: view(), mode: 'general', tail: baseTail(), plan: plan(), overrides: {}, cooldowns: cooldowns(), home, runId: 'rec-status', onStatus: (t) => statuses.push(t) });
+  await collect(out);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(statuses.some((s) => typeof s === 'string' && s.startsWith('retrying ')), 'retrying status emitted');
+  assert.equal(statuses.at(-1), null, 'status reset to null at end');
+});
+
+test('refusalFailover: true rotates to failover model on 2nd+ refusal', async () => {
+  const home = temp();
+  const targets = [];
+  const refusal = '抱歉，我无法满足这个请求。';
+  const out = streamPiRecovery({ baseStream: (t) => { targets.push(t.id); return makeStream(textEvents(refusal)); }, model, context: context(), options: {}, state: { ...baseState(), retryMax: 3, refusalFailover: true }, config: {}, view: view(), mode: 'general', tail: baseTail(), plan: plan(), overrides: {}, cooldowns: cooldowns(), home, runId: 'rec-failover' });
+  await collect(out);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(targets.includes('gemini-alt'), 'switched to failover model');
+  const audit = fs.readFileSync(storePaths(home).audit, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const retries = audit.filter((r) => r.action === 'pi_retry' && r.kind === 'refusal');
+  assert.ok(retries.some((r) => r.from === 'gemini-test' && r.to === 'gemini-alt'), 'retry row records from/to');
+  const finish = audit.find((r) => r.action === 'recovery_run_finish');
+  assert.ok(finish && finish.failovers >= 1, 'failover recorded');
 });

@@ -301,3 +301,94 @@ test('runManagement null-session safe and retry max passes attach/restore', asyn
   const errRes = await runManagement({}, 'retry-max 99', {}, { home, cfg: {}, session: { status: '' }, notify: () => {} });
   assert.equal(errRes.ok, false);
 });
+
+test('profile full|standard|lite validation and persistence', () => {
+  const home = temp();
+  assert.equal(run(home, ['profile']).overlayProfile, 'full');
+  for (const value of ['lite', 'standard', 'full']) {
+    const res = run(home, ['profile', value]);
+    assert.equal(res.ok, true);
+    assert.equal(res.overlayProfile, value);
+    assert.equal(readState(home).overlayProfile, value);
+  }
+  expectStatus(() => run(home, ['profile', 'bogus']));
+  expectStatus(() => run(home, ['profile', 'lite', 'extra']));
+  assert.equal(cli(home, ['profile', 'lite']).json.overlayProfile, 'lite');
+  assert.match(run(home, ['help']).usage, /profile full\|standard\|lite/);
+});
+
+test('refusal-failover on|off default false and persistence', () => {
+  const home = temp();
+  assert.equal(run(home, ['refusal-failover']).refusalFailover, false);
+  assert.equal(readState(home).refusalFailover, false);
+  assert.equal(run(home, ['refusal-failover', 'on']).refusalFailover, true);
+  assert.equal(readState(home).refusalFailover, true);
+  assert.equal(run(home, ['refusal-failover', 'off']).refusalFailover, false);
+  expectStatus(() => run(home, ['refusal-failover', 'maybe']));
+  assert.equal(cli(home, ['refusal-failover', 'on']).json.refusalFailover, true);
+  assert.match(run(home, ['help']).usage, /refusal-failover/);
+});
+
+test('report aggregates recovery_run_finish rows and --days filters', () => {
+  const home = temp();
+  const audit = storePaths(home).audit;
+  fs.mkdirSync(home, { recursive: true });
+  const now = Date.now();
+  const day = 86400000;
+  const row = (at, runId, outcome, mode, model, extra = {}) => JSON.stringify({ at, action: 'recovery_run_finish', runId, outcome, mode, finalModel: model, ...extra });
+  const lines = [
+    row(new Date(now - 2 * 3600e3).toISOString(), 'rec-1', 'clean', 'general', 'gemini-4-neon', { delivery: 'text', chars: 20 }),
+    row(new Date(now - 1 * 3600e3).toISOString(), 'rec-2', 'recovered', 'general', 'gemini-4-neon', { delivery: 'text', chars: 50, retries: 1 }),
+    row(new Date(now - 30 * 60e3).toISOString(), 'rec-3', 'clean', 'roleplay', 'deepseek-chat', { delivery: 'tool', sawToolCall: true }),
+    row(new Date(now - 20 * 60e3).toISOString(), 'rec-4', 'refused', 'general', 'gemini-4-neon', { delivery: 'none' }),
+    row(new Date(now - 10 * 60e3).toISOString(), 'rec-5', 'aborted', 'general', 'deepseek-chat', {}),
+    row(new Date(now - 5 * 60e3).toISOString(), 'rec-6', 'cancelled', 'roleplay', 'deepseek-chat', {}),
+    row(new Date(now - 10 * day).toISOString(), 'rec-old', 'clean', 'general', 'gemini-4-neon', { delivery: 'text', chars: 5 }),
+    JSON.stringify({ at: new Date(now - 60e3).toISOString(), action: 'recovery_run_finish', outcome: 'clean' }),
+    JSON.stringify({ at: new Date(now - 60e3).toISOString(), action: 'tuning_setting', boost: false }),
+  ];
+  fs.writeFileSync(audit, lines.join('\n') + '\n', 'utf8');
+
+  const all = run(home, ['report']);
+  assert.equal(all.ok, true);
+  assert.equal(all.days, 'all');
+  assert.equal(all.totalRuns, 7);
+  assert.equal(all.clean, 3);
+  assert.equal(all.recovered, 1);
+  assert.equal(all.failed, 1);
+  assert.equal(all.aborted, 1);
+  assert.equal(all.cancelled, 1);
+  assert.equal(all.cleanRatePct, Number(((3 / 7) * 100).toFixed(1)));
+  assert.equal(all.recoveryRatePct, Number(((1 / 7) * 100).toFixed(1)));
+  assert.equal(all.effectiveVisibleRatePct, Number(((4 / 7) * 100).toFixed(1)));
+  assert.deepEqual(all.outcomes, { clean: 3, recovered: 1, refused: 1, aborted: 1, cancelled: 1 });
+  assert.equal(all.byModel['gemini-4-neon'].total, 4);
+  assert.equal(all.byModel['gemini-4-neon'].clean, 2);
+  assert.equal(all.byModel['deepseek-chat'].total, 3);
+  assert.equal(all.byMode.general.total, 5);
+  assert.equal(all.byMode.roleplay.total, 2);
+
+  const week = run(home, ['report', '--days', '7']);
+  assert.equal(week.ok, true);
+  assert.equal(week.days, 7);
+  assert.equal(week.totalRuns, 6);
+  assert.equal(week.clean, 2);
+  assert.equal(week.recovered, 1);
+  assert.equal(week.failed, 1);
+  assert.equal(week.aborted, 1);
+  assert.equal(week.cancelled, 1);
+  assert.equal(week.cleanRatePct, Number(((2 / 6) * 100).toFixed(1)));
+  assert.equal(week.effectiveVisibleRatePct, Number(((3 / 6) * 100).toFixed(1)));
+  assert.equal(week.byModel['gemini-4-neon'].total, 3);
+  assert.equal(week.byModel['deepseek-chat'].total, 3);
+  assert.equal(cli(home, ['report', '--days=7']).json.totalRuns, 6);
+  expectStatus(() => run(home, ['report', '--days', '0']));
+  expectStatus(() => run(home, ['report', '--days', '3651']));
+  expectStatus(() => run(home, ['report', '--days', 'abc']));
+  expectStatus(() => run(home, ['report', '--bogus']));
+
+  const empty = run(temp(), ['report']);
+  assert.equal(empty.totalRuns, 0);
+  assert.equal(empty.cleanRatePct, null);
+  assert.equal(empty.effectiveVisibleRatePct, null);
+});

@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { matchModel, normalizeConfig, DEFAULT_PROVIDERS, existsPrompt, isDefaultPrompt, writeState, readState, storePaths, DEFAULT_PROMPT } from '../lib/core.js';
+import { matchModel, normalizeConfig, DEFAULT_PROVIDERS, DEFAULT_MODELS, existsPrompt, isDefaultPrompt, writeState, readState, storePaths, DEFAULT_PROMPT } from '../lib/core.js';
 import { applyPi, WRAPPER_STATE } from '../lib/pi.js';
 
 const dirs = [];
@@ -35,26 +35,31 @@ function makeRuntime(streamSimple, providers = {}) {
   return p;
 }
 
-test('matchModel: provider/model boundaries, wildcards, exclusions', () => {
+test('matchModel: all-model defaults, provider/model boundaries, wildcards, exclusions', () => {
   const cfg = normalizeConfig({});
-  assert.deepEqual(DEFAULT_PROVIDERS, ['aistudio', 'google', 'google-ai-ultra', 'google-vertex', 'gemini']);
-  for (const [provider, id] of [['aistudio', 'gemini-test'], ['google', 'gemini-2.5-pro'], ['google-ai-ultra', 'models/gemini-4-neon'], ['google-vertex', 'google/gemini-3.8-flash'], ['gemini', 'gemini-4-neon']]) {
+  assert.deepEqual([...DEFAULT_PROVIDERS], ['*']);
+  assert.deepEqual([...DEFAULT_MODELS], ['*']);
+  for (const [provider, id] of [['aistudio', 'gemini-test'], ['google', 'gemini-2.5-pro'], ['deepseek', 'deepseek-chat'], ['anthropic', 'claude-sonnet'], ['aistudio', 'gemini-3.8-flash']]) {
     assert.equal(matchModel(cfg, { provider, model: id }).matched, true, provider + '/' + id);
   }
+  const scoped = normalizeConfig({ providers: ['aistudio', 'google'], models: ['gemini'] });
+  for (const [provider, id] of [['aistudio', 'gemini-test'], ['google', 'gemini-2.5-pro'], ['google', 'models/gemini-4-neon'], ['google', 'google/gemini-3.8-flash']]) {
+    assert.equal(matchModel(scoped, { provider, model: id }).matched, true, provider + '/' + id);
+  }
   for (const provider of ['xgoogle', 'google-mirror', 'google-proxy', 'aistream', 'deepseek']) {
-    assert.equal(matchModel(cfg, { provider, model: 'gemini-2.5-pro' }).matched, false, provider);
+    assert.equal(matchModel(scoped, { provider, model: 'gemini-2.5-pro' }).matched, false, provider);
   }
   for (const id of ['not-gemini', 'non-gemini-pro', 'mygemini', 'xgemini', 'not_gemini', 'non_gemini']) {
-    assert.equal(matchModel(cfg, { provider: 'aistudio', model: id }).matched, false, id);
+    assert.equal(matchModel(scoped, { provider: 'aistudio', model: id }).matched, false, id);
   }
   const wc = normalizeConfig({ providers: ['google-*'], models: ['gemini-*'] });
   assert.equal(matchModel(wc, { provider: 'google-vertex', model: 'gemini-4-neon' }).matched, true);
   assert.equal(matchModel(wc, { provider: 'google', model: 'gemini-4-neon' }).matched, false);
-  const ex = normalizeConfig({ excludeProviders: ['google'], excludeModels: ['gemini-pro'] });
-  assert.equal(matchModel(ex, { provider: 'google', model: 'gemini-4-neon' }).matched, false);
-  assert.equal(matchModel(ex, { provider: 'google-cloud', model: 'gemini-4-neon' }).matched, false);
-  assert.equal(matchModel(ex, { provider: 'aistudio', model: 'gemini-pro' }).matched, false);
-  assert.equal(matchModel(ex, { provider: 'aistudio', model: 'gemini-4-neon' }).matched, true);
+  const ex = normalizeConfig({ excludeProviders: ['deepseek'], excludeModels: ['deepseek'] });
+  assert.equal(matchModel(ex, { provider: 'deepseek', model: 'deepseek-chat' }).matched, false);
+  assert.equal(matchModel(ex, { provider: 'anthropic', model: 'deepseek-chat' }).matched, false);
+  assert.equal(matchModel(ex, { provider: 'anthropic', model: 'claude-sonnet' }).matched, true);
+  assert.equal(matchModel(ex, { provider: 'aistudio', model: 'gemini-test' }).matched, true);
 });
 
 test('existsPrompt / isDefaultPrompt / thinkingSteering persistence', () => {
@@ -87,7 +92,16 @@ test('context_with_system: toolsAdded preserved, disabled/non-Gemini undefined',
   assert.equal(await h.emit('context_with_system', { type: 'context_with_system', messages: out.messages }), undefined, 'idempotent when sections already present');
   h.ctx.model = model('deepseek', 'deepseek-chat');
   await h.emit('model_select', { model: { provider: 'deepseek', id: 'deepseek-chat' } });
-  assert.equal(await h.emit('context_with_system', { type: 'context_with_system', messages: native }), undefined);
+  const deepseekOut = await h.emit('context_with_system', { type: 'context_with_system', messages: native });
+  assert.ok(deepseekOut && Array.isArray(deepseekOut.messages), 'default config injects overlay for any model');
+  assert.match(deepseekOut.messages[0].sections['gemini_purge_head'], /<gemini_purge_prompt/);
+  const home3 = temp();
+  const h3 = stubPi(makeRuntime());
+  applyPi(h3.pi, { home: home3, excludeProviders: ['deepseek'] });
+  await h3.emit('session_start', { type: 'session_start' });
+  h3.ctx.model = model('deepseek', 'deepseek-chat');
+  await h3.emit('model_select', { model: { provider: 'deepseek', id: 'deepseek-chat' } });
+  assert.equal(await h3.emit('context_with_system', { type: 'context_with_system', messages: native }), undefined, 'explicit exclusion route returns undefined');
   const home2 = temp();
   const h2 = stubPi(makeRuntime());
   applyPi(h2.pi, { home: home2, enabled: false });

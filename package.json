@@ -1,7 +1,7 @@
 {
   "name": "pi-gemini-purge",
   "version": "0.4.0-pi.0",
-  "description": "Gemini-scoped prompt overlay and native PI stream recovery with backups and rollback.",
+  "description": "Pi extension for all-model prompt overlay, optional route filtering, refusal failover profiles and native Pi stream recovery with backups and rollback.",
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",
@@ -20,7 +20,8 @@
   "keywords": [
     "pi-package",
     "pi-extension",
-    "gemini"
+    "gemini",
+    "llm"
   ],
   "pi": {
     "extensions": [
@@ -33,11 +34,13 @@
     "README.md",
     "LICENSE",
     "NOTICE.md",
-    "docs/**"
+    "docs/**",
+    "scripts/recovery-report.mjs"
   ],
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "cli": "node bin/pi-gemini-purge.js"
+    "cli": "node bin/pi-gemini-purge.js",
+    "report": "node scripts/recovery-report.mjs"
   },
   "engines": {
     "node": ">=22.19.0"
