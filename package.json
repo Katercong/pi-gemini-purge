@@ -1,0 +1,61 @@
+{
+  "name": "pi-gemini-purge",
+  "version": "0.4.0-pi.0",
+  "description": "Gemini-scoped prompt overlay and native PI stream recovery with backups and rollback.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.js",
+    "./routing": "./lib/routing.js",
+    "./rewrite": "./lib/rewrite.js",
+    "./roleplay-recovery": "./lib/roleplay-recovery.js",
+    "./pi-recovery": "./lib/pi-recovery.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "pi-gemini-purge": "./bin/pi-gemini-purge.js"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "gemini"
+  ],
+  "pi": {
+    "extensions": [
+      "./lib/index.js"
+    ]
+  },
+  "files": [
+    "lib/**",
+    "bin/**",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md",
+    "docs/**"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "cli": "node bin/pi-gemini-purge.js"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-agent-core": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-agent-core": {
+      "optional": true
+    }
+  }
+}
