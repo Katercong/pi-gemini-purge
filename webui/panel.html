@@ -1,0 +1,1445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini Purge 控制台</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg-main: #10131a;
+  --bg-drawer: #131620;
+  --bg-surface: #181b23;
+  --bg-subtle: #1d202a;
+  --ink-1: #f3f4f6;
+  --ink-2: #a6abb6;
+  --ink-3: #8f96a4;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.17);
+  --status-running: #60a5fa;
+  --status-ok: #4ade80;
+  --status-warn: #fbbf24;
+  --status-err: #f87171;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-main);
+  color: var(--ink-1);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.mono { font-family: var(--font-mono); }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Header */
+.gp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-drawer);
+  flex-shrink: 0;
+}
+
+.gp-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gp-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgba(143, 150, 164, 0.16);
+}
+.gp-dot.on {
+  background: var(--status-ok);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
+}
+.gp-dot.off {
+  background: var(--status-warn);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.18);
+}
+.gp-dot.err {
+  background: var(--status-err);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.2);
+}
+
+.gp-title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gp-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gp-sub {
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gp-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-surface);
+  color: var(--ink-1);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+.btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--ink-3);
+}
+.btn.primary {
+  background: var(--status-running);
+  border-color: var(--status-running);
+  color: #0b1020;
+  font-weight: 600;
+}
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn.ok {
+  background: rgba(74, 222, 128, 0.15);
+  border-color: rgba(74, 222, 128, 0.4);
+  color: var(--status-ok);
+}
+.btn.warn {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.38);
+  color: var(--status-warn);
+}
+.btn.danger {
+  background: rgba(248, 113, 113, 0.13);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: var(--status-err);
+}
+.btn.sm {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+/* Tabs */
+.gp-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-drawer);
+  flex-shrink: 0;
+}
+
+.gp-tab {
+  height: 27px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.gp-tab:hover { color: var(--ink-1); background: var(--bg-subtle); }
+.gp-tab[aria-selected="true"] {
+  background: var(--bg-surface);
+  color: var(--ink-1);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+/* Main scrolling area */
+.gp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Cards & layout */
+.card {
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  letter-spacing: 0.01em;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-box {
+  border: 1px solid var(--line);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.stat-val {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+.stat-val.ok { color: var(--status-ok); }
+.stat-val.warn { color: var(--status-warn); }
+.stat-val.err { color: var(--status-err); }
+.stat-val.running { color: var(--status-running); }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.badge.ok { border-color: transparent; background: rgba(74, 222, 128, 0.15); color: var(--status-ok); }
+.badge.warn { border-color: transparent; background: rgba(251, 191, 36, 0.16); color: var(--status-warn); }
+.badge.err { border-color: transparent; background: rgba(248, 113, 113, 0.16); color: var(--status-err); }
+.badge.running { border-color: transparent; background: rgba(96, 165, 250, 0.16); color: var(--status-running); }
+
+/* Rows */
+.kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kv-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.kv-key {
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+
+.kv-val {
+  color: var(--ink-1);
+  text-align: right;
+  word-break: break-all;
+}
+
+.layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.layer-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.layer-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.layer-id {
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+.layer-detail {
+  font-size: 11px;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+
+/* Switch & controls */
+.ctrl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+}
+
+.ctrl-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ctrl-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-1);
+}
+
+.ctrl-desc {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 99px;
+  background: var(--bg-main);
+  border: 1px solid var(--line-strong);
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink-2);
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.switch[aria-checked="true"] {
+  background: var(--status-running);
+  border-color: var(--status-running);
+}
+.switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+  background: #0b1020;
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-main);
+  padding: 2px;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.seg-btn {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--ink-2);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.seg-btn:hover { color: var(--ink-1); }
+.seg-btn.active {
+  background: var(--status-running);
+  color: #0b1020;
+  font-weight: 600;
+}
+
+.field-input, .field-select, .field-textarea {
+  background: var(--bg-main);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--ink-1);
+}
+.field-input:focus, .field-select:focus, .field-textarea:focus {
+  outline: none;
+  border-color: var(--status-running);
+}
+
+.field-num {
+  width: 84px;
+  text-align: right;
+}
+
+.field-textarea {
+  width: 100%;
+  min-height: 260px;
+  resize: vertical;
+  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Bars & tables */
+.bar-track {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bg-main);
+  overflow: hidden;
+  display: flex;
+}
+.bar-clean { background: var(--status-ok); }
+.bar-recovered { background: var(--status-running); }
+.bar-failed { background: var(--status-err); }
+.bar-other { background: var(--status-warn); }
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+th, td {
+  text-align: left;
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  color: var(--ink-3);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td.num, th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.empty {
+  padding: 18px 12px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.audit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.audit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.audit-detail {
+  font-size: 11px;
+  color: var(--ink-2);
+  word-break: break-all;
+}
+
+.banner {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.12);
+  color: var(--status-err);
+  font-size: 12px;
+}
+
+.foot-hint {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.chip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+</style>
+</head>
+<body>
+  <header class="gp-header">
+    <div class="gp-brand">
+      <span id="statusDot" class="gp-dot" aria-hidden="true"></span>
+      <div class="gp-title-wrap">
+        <div class="gp-title">
+          <span>Gemini Purge</span>
+          <span id="versionBadge" class="badge mono">--</span>
+        </div>
+        <div id="headerSub" class="gp-sub">正在连接面板服务…</div>
+      </div>
+    </div>
+    <div class="gp-header-actions">
+      <button id="toggleMasterBtn" type="button" class="btn sm">切换</button>
+      <button id="refreshBtn" type="button" class="btn sm">刷新</button>
+    </div>
+  </header>
+
+  <nav class="gp-tabs" role="tablist" aria-label="Gemini Purge 控制台视图">
+    <button class="gp-tab" type="button" role="tab" data-tab="overview" aria-selected="true">概览</button>
+    <button class="gp-tab" type="button" role="tab" data-tab="tuning" aria-selected="false">调优</button>
+    <button class="gp-tab" type="button" role="tab" data-tab="prompt" aria-selected="false">提示词</button>
+    <button class="gp-tab" type="button" role="tab" data-tab="telemetry" aria-selected="false">遥测</button>
+    <button class="gp-tab" type="button" role="tab" data-tab="ops" aria-selected="false">快照/审计</button>
+  </nav>
+
+  <main id="panelBody" class="gp-body">
+    <div class="empty">正在初始化 Gemini Purge 控制台…</div>
+  </main>
+
+<script>
+(() => {
+  'use strict';
+
+  const host = (() => {
+    let seq = 0;
+    const pending = new Map();
+    const listeners = new Set();
+
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
+      if (data.id !== undefined && pending.has(data.id)) {
+        const entry = pending.get(data.id);
+        pending.delete(data.id);
+        clearTimeout(entry.timer);
+        if (data.error) entry.reject(new Error(data.error.message || '宿主请求失败'));
+        else entry.resolve(data.result);
+        return;
+      }
+      if (typeof data.method === 'string') {
+        for (const fn of listeners) fn(data.method, data.params);
+      }
+    });
+
+    function request(method, params = {}, timeoutMs = 25000) {
+      return new Promise((resolve, reject) => {
+        const id = ++seq;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(`请求超时：${method}`));
+        }, timeoutMs);
+        pending.set(id, { resolve, reject, timer });
+        window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+      });
+    }
+
+    function notify(method, params = {}) {
+      window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
+    }
+
+    function onNotification(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    }
+
+    return { request, notify, onNotification };
+  })();
+
+  const state = {
+    tab: 'overview',
+    loading: false,
+    busy: false,
+    error: null,
+    hostContext: null,
+    status: null,
+    promptData: null,
+    promptDraft: '',
+    promptDirty: false,
+    report: null,
+    reportDays: 0,
+    backups: null,
+    audit: null,
+    auditLimit: 30,
+    auditFilter: '',
+  };
+
+  const els = {
+    dot: document.getElementById('statusDot'),
+    version: document.getElementById('versionBadge'),
+    sub: document.getElementById('headerSub'),
+    toggleMaster: document.getElementById('toggleMasterBtn'),
+    refresh: document.getElementById('refreshBtn'),
+    body: document.getElementById('panelBody'),
+    tabs: Array.from(document.querySelectorAll('.gp-tab')),
+  };
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    state.hostContext = ctx;
+    const root = document.documentElement;
+    if (ctx.theme === 'light' || ctx.theme === 'dark') {
+      root.style.colorScheme = ctx.theme;
+    }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') {
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof k === 'string' && k.startsWith('--') && typeof v === 'string') {
+          root.style.setProperty(k, v);
+        }
+      }
+    }
+  }
+
+  function toast(message, kind = 'ok') {
+    host.request('pi/notify', { message, kind }).catch(() => {});
+  }
+
+  function prefillSlash(cmd) {
+    host.request('ui/message', { text: cmd, mode: 'prefill' })
+      .then(() => toast(`已填入命令：${cmd}`, 'ok'))
+      .catch((err) => toast(err.message || '回填失败', 'err'));
+  }
+
+  async function callTool(name, args = {}) {
+    const res = await host.request('tools/call', { name, arguments: args });
+    let data = res && res.structuredContent;
+    if (!data && res && Array.isArray(res.content)) {
+      const txt = res.content.map((c) => (c && typeof c.text === 'string' ? c.text : '')).join('');
+      try { data = JSON.parse(txt); } catch { data = { ok: !res.isError, text: txt }; }
+    }
+    if (res && res.isError) {
+      throw new Error((data && data.error) || '工具调用失败');
+    }
+    if (data && data.ok === false) {
+      throw new Error(data.error || '操作失败');
+    }
+    return data;
+  }
+
+  function esc(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtBytes(n) {
+    const v = Number(n || 0);
+    if (!Number.isFinite(v) || v <= 0) return '0 B';
+    if (v < 1024) return `${v} B`;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KiB`;
+    return `${(v / (1024 * 1024)).toFixed(2)} MiB`;
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const pad = (x) => String(x).padStart(2, '0');
+    return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function stateBadge(s) {
+    if (s === 'ok') return '<span class="badge ok">正常</span>';
+    if (s === 'pending') return '<span class="badge warn">待初始化</span>';
+    if (s === 'broken' || s === 'error') return '<span class="badge err">异常</span>';
+    return `<span class="badge">${esc(s || '未知')}</span>`;
+  }
+
+  function updateHeader() {
+    const st = state.status;
+    if (!st) {
+      els.dot.className = 'gp-dot';
+      els.version.textContent = '--';
+      els.sub.textContent = state.error ? `加载失败：${state.error}` : '等待数据…';
+      els.toggleMaster.disabled = true;
+      return;
+    }
+    const enabled = Boolean(st.state && st.state.enabled);
+    els.dot.className = 'gp-dot ' + (st.overall === 'broken' ? 'err' : enabled ? 'on' : 'off');
+    els.version.textContent = `v${st.version || ''}`;
+    const last = st.lastAssembly && (st.lastAssembly.lastMatchedAssembly || st.lastAssembly);
+    const routeLabel = last && last.model ? `最近命中 ${last.provider || '*'}/${last.model}` : `档位 ${st.state?.overlayProfile || 'full'}`;
+    els.sub.textContent = `${enabled ? '已启用' : '已停用'} · ${routeLabel}`;
+    els.toggleMaster.disabled = state.busy;
+    els.toggleMaster.textContent = enabled ? '停用' : '启用';
+    els.toggleMaster.className = `btn sm ${enabled ? 'warn' : 'ok'}`;
+  }
+
+  async function loadTabData(tab, force = false) {
+    state.error = null;
+    if (!state.status || force) {
+      state.status = await callTool('purge_status');
+    }
+    if (tab === 'prompt' && (!state.promptData || force)) {
+      const data = await callTool('purge_prompt_get');
+      state.promptData = data;
+      if (!state.promptDirty || force) {
+        state.promptDraft = data.text || '';
+        state.promptDirty = false;
+      }
+    }
+    if (tab === 'telemetry' && (!state.report || force)) {
+      state.report = await callTool('purge_report', { days: state.reportDays });
+    }
+    if (tab === 'ops' && (!state.backups || !state.audit || force)) {
+      const [backups, audit] = await Promise.all([
+        callTool('purge_backups'),
+        callTool('purge_audit', { limit: state.auditLimit }),
+      ]);
+      state.backups = backups;
+      state.audit = audit;
+    }
+  }
+
+  async function refresh(force = true) {
+    state.loading = true;
+    els.refresh.disabled = true;
+    updateHeader();
+    try {
+      await loadTabData(state.tab, force);
+    } catch (err) {
+      state.error = err.message || '加载失败';
+      toast(state.error, 'err');
+    } finally {
+      state.loading = false;
+      els.refresh.disabled = false;
+      updateHeader();
+      render();
+    }
+  }
+
+  async function runBusy(fn, okMsg) {
+    if (state.busy) return;
+    state.busy = true;
+    updateHeader();
+    try {
+      await fn();
+      if (okMsg) toast(okMsg, 'ok');
+    } catch (err) {
+      toast(err.message || '操作失败', 'err');
+    } finally {
+      state.busy = false;
+      updateHeader();
+      render();
+    }
+  }
+
+  async function patchState(patch, okMsg) {
+    await runBusy(async () => {
+      const res = await callTool('purge_update_state', { patch });
+      if (res && res.status) state.status = res.status;
+      else state.status = await callTool('purge_status');
+    }, okMsg || '配置已保存');
+  }
+
+  function renderOverview() {
+    const st = state.status;
+    if (!st) return '<div class="empty">暂无状态数据</div>';
+    const cfg = st.state || {};
+    const last = st.lastAssembly && (st.lastAssembly.lastMatchedAssembly || st.lastAssembly);
+    const probe = st.probe;
+    const routing = st.routing || {};
+    const layers = Array.isArray(st.layers) ? st.layers : [];
+
+    return `
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">运行概览</span>
+          ${stateBadge(st.overall)}
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <span class="stat-label">叠加层状态</span>
+            <span class="stat-val ${cfg.enabled ? 'ok' : 'warn'}">${cfg.enabled ? '已开启' : '已关闭'}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">叠加层档位</span>
+            <span class="stat-val mono">${esc(cfg.overlayProfile || 'full')}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">提示词大小</span>
+            <span class="stat-val tnum">${fmtBytes(st.prompt?.bytes)}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">快照数量</span>
+            <span class="stat-val tnum">${st.backups?.count ?? 0} 份</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn primary sm" data-action="apply">Apply 并初始化</button>
+          <button type="button" class="btn sm" data-action="probe-new">${probe ? '刷新探针' : '新建探针'}</button>
+          ${probe ? '<button type="button" class="btn sm warn" data-action="probe-clear">清除探针</button>' : ''}
+          <button type="button" class="btn sm" data-action="backup-now">立即备份</button>
+          <button type="button" class="btn sm" data-action="slash-status">填入 /gemini-purge status</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">最近装配与探针</span>
+          <span class="badge mono">${esc(cfg.injectPosition || 'head')}</span>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">数据目录</span><span class="kv-val mono">${esc(st.home)}</span></div>
+          <div class="kv-row"><span class="kv-key">路由范围</span><span class="kv-val mono">P:${esc((routing.providers || []).join(','))} · M:${esc((routing.models || []).join(','))}</span></div>
+          <div class="kv-row"><span class="kv-key">最近命中</span><span class="kv-val mono">${last && last.model ? `${esc(last.provider)}/${esc(last.model)} · ${fmtBytes(last.promptBytes)}` : '尚无命中记录'}</span></div>
+          <div class="kv-row"><span class="kv-key">装配时间</span><span class="kv-val tnum">${fmtTime(last && last.at)}</span></div>
+          <div class="kv-row"><span class="kv-key">活动探针</span><span class="kv-val mono">${probe ? `${esc(probe.nonce)}（过期 ${fmtTime(probe.expiresAt)}）` : '未开启'}</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">自检层级 (${layers.length})</span>
+        </div>
+        <div class="layer-list">
+          ${layers.map((layer) => `
+            <div class="layer-item">
+              <div class="layer-main">
+                <span class="layer-id mono">${esc(layer.id)}</span>
+                <span class="layer-detail">${esc(layer.detail)}</span>
+              </div>
+              ${stateBadge(layer.state)}
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderTuning() {
+    const cfg = state.status && state.status.state;
+    if (!cfg) return '<div class="empty">暂无配置数据</div>';
+
+    const boolItems = [
+      ['enabled', '叠加层总开关', '开启后向命中路由的系统提示注入 Named Sections 并启用流恢复'],
+      ['boost', '尾部增强段 (Boost)', '追加 gemini_purge_boost 执行约束段'],
+      ['thinkingSteering', '思维链定向 (Thinking Steering)', '附加收敛思考协议，减少思考区跑偏与截断'],
+      ['refusalRetry', '拒答自动重试', '未提交阶段命中拒答信号时自动静默重试'],
+      ['emptyRetry', '空输出 / 思考耗尽重试', '正文为空或思考占满预算时自动扩容重试'],
+      ['rateLimitFailover', '429 限流切换模型', '遇到限流错误时切换同服务商未冷却候选模型'],
+      ['refusalFailover', '拒答切换备用模型', '第 2 轮及以上拒答重试允许切换备用候选模型'],
+      ['suppressOtherPurge', '清理其他 Purge 残留', '请求发送前移除历史或其他扩展残留的 purge 标签'],
+    ];
+
+    const enumItems = [
+      ['overlayProfile', '叠加层档位', [['full', 'full 完整'], ['standard', 'standard 标准'], ['lite', 'lite 精简']]],
+      ['injectPosition', '提示词注入位置', [['head', 'head 头部'], ['tail', 'tail 尾部'], ['both', 'both 头尾']]],
+      ['roleplayCleanContext', '剧场上下文减噪', [['off', 'off'], ['on_retry', 'on_retry'], ['always', 'always']]],
+      ['historyPolicy', '历史处理策略', [['keep', 'keep'], ['quarantine_refusals', 'quarantine_refusals'], ['narrow_on_retry', 'narrow_on_retry']]],
+      ['plainTextRescue', '纯文本救援', [['off', 'off'], ['on_retry', 'on_retry']]],
+      ['requestReframe', '请求重构策略', [['off', 'off'], ['on_retry', 'on_retry'], ['on_blocked', 'on_blocked']]],
+      ['roleplayPreflight', '剧场预检', [['off', 'off'], ['on', 'on']]],
+      ['reasoningSalvage', '推理内容救援', [['off', 'off'], ['roleplay_only', 'roleplay_only']]],
+      ['transportContinuation', '传输中断续写', [['off', 'off'], ['roleplay_only', 'roleplay_only']]],
+    ];
+
+    return `
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">核心开关</span>
+          <span class="foot-hint">点击即刻写入 state.json</span>
+        </div>
+        <div class="ctrl-list">
+          ${boolItems.map(([key, label, desc]) => `
+            <div class="ctrl-row">
+              <div class="ctrl-info">
+                <span class="ctrl-name">${esc(label)}</span>
+                <span class="ctrl-desc">${esc(desc)}</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                class="switch"
+                data-bool-key="${esc(key)}"
+                aria-checked="${cfg[key] ? 'true' : 'false'}"
+                aria-label="${esc(label)}"
+                ${state.busy ? 'disabled' : ''}
+              ></button>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">数值预算</span>
+        </div>
+        <div class="ctrl-list">
+          <div class="ctrl-row">
+            <div class="ctrl-info">
+              <span class="ctrl-name">最大重试次数 (retryMax)</span>
+              <span class="ctrl-desc">范围 0–4，0 表示禁用拒答重试帧</span>
+            </div>
+            <input id="numRetryMax" class="field-input field-num tnum" type="number" min="0" max="4" value="${esc(cfg.retryMax ?? 3)}">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-info">
+              <span class="ctrl-name">最大截断续写 (maxContinuations)</span>
+              <span class="ctrl-desc">范围 0–2，遇到 length 截断时续写上限</span>
+            </div>
+            <input id="numContinueMax" class="field-input field-num tnum" type="number" min="0" max="2" value="${esc(cfg.maxContinuations ?? 2)}">
+          </div>
+          <div class="ctrl-row">
+            <div class="ctrl-info">
+              <span class="ctrl-name">最小 maxTokens 下限 (minMaxTokens)</span>
+              <span class="ctrl-desc">范围 0–65536，0 表示不覆盖</span>
+            </div>
+            <input id="numMinTokens" class="field-input field-num tnum" type="number" min="0" max="65536" step="256" value="${esc(cfg.minMaxTokens ?? 4096)}">
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn primary sm" data-action="save-numbers" ${state.busy ? 'disabled' : ''}>保存数值参数</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">档位与恢复策略</span>
+        </div>
+        <div class="ctrl-list">
+          ${enumItems.map(([key, label, options]) => `
+            <div class="ctrl-row" style="flex-wrap:wrap;">
+              <div class="ctrl-info">
+                <span class="ctrl-name">${esc(label)}</span>
+                <span class="ctrl-desc mono">${esc(key)}</span>
+              </div>
+              <div class="seg">
+                ${options.map(([val, text]) => `
+                  <button
+                    type="button"
+                    class="seg-btn${cfg[key] === val ? ' active' : ''}"
+                    data-enum-key="${esc(key)}"
+                    data-enum-val="${esc(val)}"
+                    ${state.busy ? 'disabled' : ''}
+                  >${esc(text)}</button>
+                `).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderPrompt() {
+    const p = state.promptData;
+    if (!p) return '<div class="empty">正在读取提示词…</div>';
+    const draftBytes = new TextEncoder().encode(state.promptDraft).length;
+    return `
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">叠加层提示词编辑</span>
+          <span class="badge ${p.isDefault ? 'ok' : 'running'}">${p.isDefault ? '默认内置' : '自定义'}</span>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="kv-key">文件路径</span><span class="kv-val mono">${esc(p.path)}</span></div>
+          <div class="kv-row"><span class="kv-key">当前大小</span><span class="kv-val tnum">${fmtBytes(draftBytes)}${state.promptDirty ? ' · 未保存修改' : ''}</span></div>
+          <div class="kv-row"><span class="kv-key">文件状态</span><span class="kv-val">${p.exists ? '已落盘' : '未落盘（使用内置默认文本）'}</span></div>
+        </div>
+        <textarea id="promptEditor" class="field-textarea" spellcheck="false">${esc(state.promptDraft)}</textarea>
+        <div class="row-actions">
+          <button type="button" class="btn primary sm" data-action="prompt-save" ${state.busy ? 'disabled' : ''}>保存提示词（自动备份）</button>
+          <button type="button" class="btn warn sm" data-action="prompt-reset" ${state.busy ? 'disabled' : ''}>恢复默认提示词</button>
+          <button type="button" class="btn sm" data-action="prompt-reload" ${state.busy ? 'disabled' : ''}>重新读取</button>
+        </div>
+        <div class="foot-hint">保存前会自动创建 before-webui-prompt-save 快照，可随时在「快照/审计」页回滚。</div>
+      </section>
+    `;
+  }
+
+  function renderTelemetry() {
+    const r = state.report;
+    if (!r) return '<div class="empty">正在加载遥测统计…</div>';
+    const total = Number(r.totalRuns || 0);
+    const pctW = (n) => (total > 0 ? ((n / total) * 100).toFixed(2) : '0');
+    const models = Object.entries(r.byModel || {}).sort((a, b) => b[1].total - a[1].total);
+    const modes = Object.entries(r.byMode || {}).sort((a, b) => b[1].total - a[1].total);
+    const outcomes = Object.entries(r.outcomes || {}).sort((a, b) => b[1] - a[1]);
+
+    return `
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">恢复遥测汇总</span>
+          <div class="seg">
+            ${[[0, '全部'], [1, '1天'], [7, '7天'], [30, '30天']].map(([d, label]) => `
+              <button type="button" class="seg-btn${state.reportDays === d ? ' active' : ''}" data-report-days="${d}">${label}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <span class="stat-label">有效可见率 (Clean+Recovered)</span>
+            <span class="stat-val ok tnum">${r.effectiveVisibleRatePct ?? '—'}%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">总运行次数</span>
+            <span class="stat-val tnum">${total}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">一次通过 / 恢复成功</span>
+            <span class="stat-val tnum">${r.clean} / ${r.recovered}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">失败 / 中止</span>
+            <span class="stat-val ${r.failed > 0 ? 'err' : ''} tnum">${r.failed} / ${(r.aborted || 0) + (r.cancelled || 0)}</span>
+          </div>
+        </div>
+        <div class="bar-track" title="Clean / Recovered / Failed / Aborted">
+          <div class="bar-clean" style="width:${pctW(r.clean)}%"></div>
+          <div class="bar-recovered" style="width:${pctW(r.recovered)}%"></div>
+          <div class="bar-failed" style="width:${pctW(r.failed)}%"></div>
+          <div class="bar-other" style="width:${pctW((r.aborted || 0) + (r.cancelled || 0))}%"></div>
+        </div>
+        <div class="chip-bar">
+          ${outcomes.map(([k, v]) => `<span class="badge mono tnum">${esc(k)}: ${v}</span>`).join('') || '<span class="foot-hint">暂无运行样本</span>'}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-title">按模型分布</span></div>
+        ${models.length ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>模型</th><th class="num">总数</th><th class="num">直出</th><th class="num">恢复</th><th class="num">失败</th></tr></thead>
+              <tbody>
+                ${models.map(([m, b]) => `
+                  <tr>
+                    <td class="mono">${esc(m)}</td>
+                    <td class="num">${b.total}</td>
+                    <td class="num">${b.clean}</td>
+                    <td class="num">${b.recovered}</td>
+                    <td class="num">${b.failed}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div class="empty">暂无模型遥测记录</div>'}
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-title">按任务模式分布</span></div>
+        ${modes.length ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>模式</th><th class="num">总数</th><th class="num">直出</th><th class="num">恢复</th><th class="num">失败</th></tr></thead>
+              <tbody>
+                ${modes.map(([mode, b]) => `
+                  <tr>
+                    <td class="mono">${esc(mode)}</td>
+                    <td class="num">${b.total}</td>
+                    <td class="num">${b.clean}</td>
+                    <td class="num">${b.recovered}</td>
+                    <td class="num">${b.failed}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div class="empty">暂无模式统计</div>'}
+      </section>
+    `;
+  }
+
+  function renderOps() {
+    const bk = state.backups;
+    const items = (bk && Array.isArray(bk.backups)) ? bk.backups : [];
+    const entries = (state.audit && Array.isArray(state.audit.entries)) ? state.audit.entries : [];
+    const filter = state.auditFilter.trim().toLowerCase();
+    const filteredAudit = filter
+      ? entries.filter((row) => JSON.stringify(row).toLowerCase().includes(filter))
+      : entries;
+
+    return `
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">快照与回滚 (${items.length} · ${esc(bk?.human || '0 B')})</span>
+          <div class="row-actions">
+            <button type="button" class="btn primary sm" data-action="backup-now" ${state.busy ? 'disabled' : ''}>创建快照</button>
+            <button type="button" class="btn sm" data-action="prune-backups" ${state.busy || items.length <= 10 ? 'disabled' : ''}>保留最新 10 份</button>
+          </div>
+        </div>
+        ${items.length ? `
+          <div class="ctrl-list">
+            ${items.map((item) => `
+              <div class="ctrl-row" style="align-items:flex-start;flex-wrap:wrap;">
+                <div class="ctrl-info">
+                  <span class="ctrl-name mono">${esc(item.id)}</span>
+                  <span class="ctrl-desc">${esc(item.label || 'manual')} · ${fmtTime(item.createdAt)} · ${fmtBytes(item.bytes)}</span>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="btn sm" data-rollback-id="${esc(item.id)}" data-with-prompt="0" ${state.busy ? 'disabled' : ''}>仅回滚配置</button>
+                  <button type="button" class="btn sm warn" data-rollback-id="${esc(item.id)}" data-with-prompt="1" ${state.busy ? 'disabled' : ''}>含提示词回滚</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : '<div class="empty">暂无快照，点击「创建快照」保存当前配置与提示词</div>'}
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">最近审计日志 (${filteredAudit.length})</span>
+          <div class="row-actions">
+            <input id="auditFilterInput" class="field-input" style="width:130px;height:24px;padding:2px 7px;" placeholder="过滤 action/model" value="${esc(state.auditFilter)}">
+            <select id="auditLimitSelect" class="field-select" style="height:24px;padding:0 6px;">
+              ${[20, 30, 60, 120].map((n) => `<option value="${n}"${state.auditLimit === n ? ' selected' : ''}>${n} 条</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${filteredAudit.length ? `
+          <div class="ctrl-list">
+            ${filteredAudit.slice().reverse().map((row) => {
+              const { at, action, ...rest } = row || {};
+              const detail = Object.entries(rest)
+                .filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0))
+                .slice(0, 8)
+                .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+                .join(' · ');
+              return `
+                <div class="audit-row">
+                  <div class="audit-head">
+                    <span class="badge mono">${esc(action || 'event')}</span>
+                    <span class="foot-hint tnum">${fmtTime(at)}</span>
+                  </div>
+                  ${detail ? `<div class="audit-detail mono">${esc(detail)}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '<div class="empty">没有匹配的审计记录</div>'}
+      </section>
+    `;
+  }
+
+  function render() {
+    for (const btn of els.tabs) {
+      btn.setAttribute('aria-selected', btn.dataset.tab === state.tab ? 'true' : 'false');
+    }
+    let html = '';
+    if (state.error) {
+      html += `<div class="banner">${esc(state.error)}</div>`;
+    }
+    if (state.tab === 'overview') html += renderOverview();
+    else if (state.tab === 'tuning') html += renderTuning();
+    else if (state.tab === 'prompt') html += renderPrompt();
+    else if (state.tab === 'telemetry') html += renderTelemetry();
+    else if (state.tab === 'ops') html += renderOps();
+    els.body.innerHTML = html;
+  }
+
+  // Event delegation
+  els.tabs.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.tab;
+      if (!next || next === state.tab) return;
+      state.tab = next;
+      refresh(false);
+    });
+  });
+
+  els.refresh.addEventListener('click', () => refresh(true));
+
+  els.toggleMaster.addEventListener('click', () => {
+    if (!state.status) return;
+    const enabled = Boolean(state.status.state && state.status.state.enabled);
+    runBusy(async () => {
+      await callTool('purge_command', { argv: [enabled ? 'revert' : 'apply'] });
+      state.status = await callTool('purge_status');
+      state.backups = null;
+    }, enabled ? '已停用 Gemini Purge' : '已启用 Gemini Purge');
+  });
+
+  els.body.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && t.id === 'promptEditor') {
+      state.promptDraft = t.value;
+      state.promptDirty = true;
+    } else if (t && t.id === 'auditFilterInput') {
+      state.auditFilter = t.value;
+      render();
+      const input = document.getElementById('auditFilterInput');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+  });
+
+  els.body.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t && t.id === 'auditLimitSelect') {
+      state.auditLimit = Number(t.value) || 30;
+      state.audit = null;
+      refresh(true);
+    }
+  });
+
+  els.body.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+
+    const boolKey = btn.dataset.boolKey;
+    if (boolKey && state.status && state.status.state) {
+      const nextVal = !state.status.state[boolKey];
+      patchState({ [boolKey]: nextVal }, `${boolKey} 已设为 ${nextVal ? '开启' : '关闭'}`);
+      return;
+    }
+
+    const enumKey = btn.dataset.enumKey;
+    if (enumKey) {
+      const val = btn.dataset.enumVal;
+      patchState({ [enumKey]: val }, `${enumKey} 已设为 ${val}`);
+      return;
+    }
+
+    const reportDays = btn.dataset.reportDays;
+    if (reportDays !== undefined) {
+      state.reportDays = Number(reportDays) || 0;
+      state.report = null;
+      refresh(true);
+      return;
+    }
+
+    const rollbackId = btn.dataset.rollbackId;
+    if (rollbackId) {
+      const withPrompt = btn.dataset.withPrompt === '1';
+      runBusy(async () => {
+        const argv = withPrompt ? ['rollback', rollbackId, '--with-prompt'] : ['rollback', rollbackId];
+        await callTool('purge_command', { argv });
+        state.status = await callTool('purge_status');
+        state.backups = await callTool('purge_backups');
+        state.audit = await callTool('purge_audit', { limit: state.auditLimit });
+        if (withPrompt) {
+          state.promptData = null;
+          state.promptDirty = false;
+        }
+      }, `已回滚至快照 ${rollbackId}`);
+      return;
+    }
+
+    const action = btn.dataset.action;
+    if (!action) return;
+
+    if (action === 'apply') {
+      runBusy(async () => {
+        await callTool('purge_command', { argv: ['apply'] });
+        state.status = await callTool('purge_status');
+        state.backups = null;
+      }, '已完成 Apply 初始化并启用');
+    } else if (action === 'probe-new') {
+      runBusy(async () => {
+        await callTool('purge_command', { argv: ['probe', 'new'] });
+        state.status = await callTool('purge_status');
+      }, '已生成新探针（TTL 30 分钟）');
+    } else if (action === 'probe-clear') {
+      runBusy(async () => {
+        await callTool('purge_command', { argv: ['probe', 'clear'] });
+        state.status = await callTool('purge_status');
+      }, '已清除探针');
+    } else if (action === 'backup-now') {
+      runBusy(async () => {
+        const res = await callTool('purge_command', { argv: ['backup', 'webui-manual'] });
+        state.status = await callTool('purge_status');
+        state.backups = await callTool('purge_backups');
+        if (state.tab === 'ops') state.audit = await callTool('purge_audit', { limit: state.auditLimit });
+        return res;
+      }, '已创建快照备份');
+    } else if (action === 'prune-backups') {
+      runBusy(async () => {
+        await callTool('purge_command', { argv: ['prune', '--keep', '10'] });
+        state.status = await callTool('purge_status');
+        state.backups = await callTool('purge_backups');
+      }, '已清理旧快照（保留最新 10 份）');
+    } else if (action === 'slash-status') {
+      prefillSlash('/gemini-purge status');
+    } else if (action === 'save-numbers') {
+      const retryMax = Number(document.getElementById('numRetryMax')?.value);
+      const maxContinuations = Number(document.getElementById('numContinueMax')?.value);
+      const minMaxTokens = Number(document.getElementById('numMinTokens')?.value);
+      if (!Number.isInteger(retryMax) || retryMax < 0 || retryMax > 4) {
+        toast('retryMax 必须为 0–4 的整数', 'err');
+        return;
+      }
+      if (!Number.isInteger(maxContinuations) || maxContinuations < 0 || maxContinuations > 2) {
+        toast('maxContinuations 必须为 0–2 的整数', 'err');
+        return;
+      }
+      if (!Number.isInteger(minMaxTokens) || minMaxTokens < 0 || minMaxTokens > 65536) {
+        toast('minMaxTokens 必须为 0–65536 的整数', 'err');
+        return;
+      }
+      patchState({ retryMax, maxContinuations, minMaxTokens }, '数值参数已保存');
+    } else if (action === 'prompt-save') {
+      runBusy(async () => {
+        await callTool('purge_prompt_save', { text: state.promptDraft });
+        state.promptDirty = false;
+        state.promptData = await callTool('purge_prompt_get');
+        state.promptDraft = state.promptData.text || '';
+        state.status = await callTool('purge_status');
+        state.backups = null;
+      }, '提示词已保存并自动创建备份');
+    } else if (action === 'prompt-reset') {
+      runBusy(async () => {
+        await callTool('purge_prompt_save', { reset: true });
+        state.promptDirty = false;
+        state.promptData = await callTool('purge_prompt_get');
+        state.promptDraft = state.promptData.text || '';
+        state.status = await callTool('purge_status');
+        state.backups = null;
+      }, '已恢复默认提示词');
+    } else if (action === 'prompt-reload') {
+      state.promptDirty = false;
+      refresh(true);
+    }
+  });
+
+  host.onNotification((method, params) => {
+    if (method === 'ui/notifications/host-context-changed') {
+      applyHostContext(params);
+    }
+  });
+
+  async function boot() {
+    try {
+      const init = await host.request('ui/initialize', {
+        protocolVersion: '2025-06-18',
+        appInfo: { name: 'gemini-purge-panel', version: '0.4.0' },
+        appCapabilities: {},
+      });
+      if (init && init.hostContext) applyHostContext(init.hostContext);
+      host.notify('ui/notifications/initialized', {});
+      await refresh(true);
+    } catch (err) {
+      state.error = err.message || '初始化失败';
+      updateHeader();
+      render();
+    }
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -12,10 +12,12 @@
     "./rewrite": "./lib/rewrite.js",
     "./roleplay-recovery": "./lib/roleplay-recovery.js",
     "./pi-recovery": "./lib/pi-recovery.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./webui-mcp": "./lib/webui-mcp-server.js"
   },
   "bin": {
-    "pi-gemini-purge": "./bin/pi-gemini-purge.js"
+    "pi-gemini-purge": "./bin/pi-gemini-purge.js",
+    "pi-gemini-purge-mcp": "./lib/webui-mcp-server.js"
   },
   "keywords": [
     "pi-package",
@@ -35,7 +37,9 @@
     "LICENSE",
     "NOTICE.md",
     "docs/**",
-    "scripts/recovery-report.mjs"
+    "scripts/recovery-report.mjs",
+    "webui/**",
+    "pi-webui.json"
   ],
   "scripts": {
     "test": "node --test tests/*.test.mjs",

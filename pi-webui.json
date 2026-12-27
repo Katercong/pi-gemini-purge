@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "panels": [
+    {
+      "id": "gemini-purge",
+      "title": "Gemini Purge",
+      "description": "Gemini Purge 叠加层状态、调优开关、提示词编辑、恢复遥测与快照回滚控制台",
+      "icon": "shield",
+      "location": "sidebar",
+      "entry": {
+        "kind": "mcpApp",
+        "mcpServer": "gemini-purge-panel",
+        "resourceUri": "ui://gemini-purge/panel"
+      },
+      "capabilities": [
+        "readContext",
+        "callMcpTool",
+        "notify",
+        "sendPrompt",
+        "storage"
+      ]
+    }
+  ]
+}
