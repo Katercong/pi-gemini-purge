@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataHome, normalizeConfig } from '../lib/core.js';
-import { executeManagement } from '../lib/pi-management.js';
+import { executeManagementAsync } from '../lib/pi-management.js';
 
 function parseArgs(rawArgs) {
   const options = {}; const argv = [];
@@ -28,7 +28,7 @@ function canonicalFile(file) {
 }
 
 async function runCli(args, options = {}) {
-  const result = executeManagement(args, { home: options.home || dataHome(), cfg: normalizeConfig({}), cooldowns: null, session: {}, attach() {}, restore() {} });
+  const result = await executeManagementAsync(args, { home: options.home || dataHome(), cfg: normalizeConfig({}), cooldowns: null, session: {}, attach() {}, restore() {} });
   const cmd = args[0];
   if (cmd === 'help' || cmd === '--help' || cmd === '-h') { process.stdout.write(`${result.usage}\n`); return; }
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
