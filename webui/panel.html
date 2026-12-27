@@ -1379,14 +1379,14 @@ td.num, th.num {
       runBusy(async () => {
         const res = await callTool('purge_command', { argv: ['check-update', '--force'] });
         state.status = await callTool('purge_status');
-        if (res && res.ok) toast(res.hint || (res.updateAvailable ? '发现新版本' : '当前已是最新版本'), res.updateAvailable ? 'ok' : 'ok');
+        if (res && res.ok) toast(res.hint || (res.updateAvailable ? '发现新版本' : '当前已是最新版本'), 'ok');
         else toast((res && res.error) || '检查更新失败', 'err');
       }, '');
     } else if (action === 'apply-update') {
       runBusy(async () => {
         const res = await callTool('purge_command', { argv: ['update', 'apply'] });
         state.status = await callTool('purge_status');
-        if (res && res.ok) toast(res.hint || '更新检查完成', 'ok');
+        if (res && res.ok) toast(res.hint || '更新完成', 'ok');
         else toast((res && res.error) || '更新失败', 'err');
       }, '');
     } else if (action === 'slash-status') {
