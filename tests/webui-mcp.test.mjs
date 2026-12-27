@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { handleRpcMessage, handleToolCall, readPanelHtml } from '../lib/webui-mcp-server.js';
+import { executeManagement } from '../lib/pi-management.js';
 
 function tempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'pi-purge-webui-'));
@@ -73,5 +74,70 @@ test('webui MCP server: state update, prompt save/reset, backups and report work
     assert.ok(audit.structuredContent.entries.length >= 2);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('setup-webui: installs, preserves other servers, supports dry-run, project scope and remove', () => {
+  const root = tempHome();
+  const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+  try {
+    const agentDir = path.join(root, 'agent');
+    const home = path.join(agentDir, 'gemini-purge');
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+
+    // Seed an existing MCP server to ensure it is preserved
+    fs.mkdirSync(agentDir, { recursive: true });
+    const globalMcp = path.join(agentDir, 'mcp.json');
+    fs.writeFileSync(
+      globalMcp,
+      JSON.stringify({ mcpServers: { existing: { command: 'echo', args: ['hi'], enabled: true } } }, null, 2) + '\n',
+      'utf8',
+    );
+
+    // Dry run must not mutate mcp.json
+    const dry = executeManagement(['setup-webui', '--dry-run'], { home });
+    assert.equal(dry.ok, true);
+    assert.equal(dry.dryRun, true);
+    assert.equal(dry.changed, true);
+    assert.equal(JSON.parse(fs.readFileSync(globalMcp, 'utf8')).mcpServers['gemini-purge-panel'], undefined);
+
+    // Global install
+    const installed = executeManagement(['setup-webui'], { home });
+    assert.equal(installed.ok, true);
+    assert.equal(installed.scope, 'global');
+    assert.equal(installed.changed, true);
+    const saved = JSON.parse(fs.readFileSync(globalMcp, 'utf8'));
+    assert.ok(saved.mcpServers.existing, 'existing MCP server preserved');
+    assert.equal(saved.mcpServers['gemini-purge-panel'].command, process.execPath);
+    assert.ok(saved.mcpServers['gemini-purge-panel'].args[0].endsWith(path.join('lib', 'webui-mcp-server.js')));
+    assert.equal(saved.mcpServers['gemini-purge-panel'].enabled, true);
+
+    // Idempotent second run
+    const again = executeManagement(['setup-webui'], { home });
+    assert.equal(again.changed, false);
+
+    // Project scope install
+    const projectDir = path.join(root, 'workspace');
+    const projectRes = executeManagement(['setup-webui', '--scope', 'project', '--cwd', projectDir], { home });
+    assert.equal(projectRes.ok, true);
+    assert.equal(projectRes.scope, 'project');
+    const projectMcp = path.join(projectDir, '.pi', 'mcp.json');
+    assert.ok(fs.existsSync(projectMcp));
+    assert.ok(JSON.parse(fs.readFileSync(projectMcp, 'utf8')).mcpServers['gemini-purge-panel']);
+
+    // Global remove preserves existing server
+    const removed = executeManagement(['setup-webui', '--remove'], { home });
+    assert.equal(removed.ok, true);
+    assert.equal(removed.removed, true);
+    const afterRemove = JSON.parse(fs.readFileSync(globalMcp, 'utf8'));
+    assert.ok(afterRemove.mcpServers.existing);
+    assert.equal(afterRemove.mcpServers['gemini-purge-panel'], undefined);
+
+    // Invalid scope throws 400
+    assert.throws(() => executeManagement(['setup-webui', '--scope', 'invalid'], { home }), /global or project/);
+  } finally {
+    if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

@@ -206,6 +206,27 @@ node bin/pi-gemini-purge.js --home /tmp/pi-purge-test apply
 | `audit [--limit N]` | 读取最近审计条目，默认 20 条；`--limit N` 支持 1–500 的整数 |
 | `report [--days N]` | 汇总 `recovery_run_finish` 恢复率、模型与模式分布（`--days` 1–3650）；亦可用 `npm run report` |
 | `import-dsh <file|dir>` | 从旧 DSH 导出的 `state.json` / `prompt-inject.md` 或目录导入配置，导入前创建 `before-import-dsh` 安全备份 |
+| `setup-webui [--scope global\|project] [--cwd <dir>] [--remove] [--dry-run]` | 向 `mcp.json`（默认全局 `~/.pi/agent/mcp.json`，支持 `PI_CODING_AGENT_DIR` / `PI_HOME`）写入或移除 `gemini-purge-panel` stdio MCP 配置，用于启用 `pi-codex-webui` 左上侧栏控制台面板 |
+
+### 5.6 `pi-codex-webui` 侧栏控制台
+
+插件自带 `pi-webui.json`、`webui/panel.html` 与 `lib/webui-mcp-server.js`（MCP App 沙箱面板，无外部依赖），可直接注册在 `pi-codex-webui` 左上侧栏「定时任务」下方。
+
+在其他已安装 `pi-gemini-purge` 的机器上，执行一次即可完成 MCP 注册（保留已有其他 `mcpServers`）：
+
+```bash
+# 全局启用（写入 ~/.pi/agent/mcp.json）
+pi-gemini-purge setup-webui
+
+# 仅针对当前项目启用（写入 <cwd>/.pi/mcp.json，需在 WebUI 信任项目）
+pi-gemini-purge setup-webui --scope project --cwd /path/to/workspace
+
+# 预览将要写入的内容 / 卸载注册
+pi-gemini-purge setup-webui --dry-run
+pi-gemini-purge setup-webui --remove
+```
+
+完成后刷新 WebUI 页面即可看到 **Gemini Purge** 入口（概览、调优、提示词、遥测、快照/审计）。
 
 ## 6. 本地离线测试说明
 
@@ -239,6 +260,7 @@ npm test    # 等价于 node --test tests/*.test.mjs
 - `lib/core.js`：配置 / 状态 / 存储 / 路由 / 提示词 / 备份 / 自检 / 审计。
 - `lib/recovery-telemetry.js` & `scripts/recovery-report.mjs`：恢复运行遥测与命令行统计报告。
 - `lib/routing.js`、`lib/retry.js`、`lib/rewrite.js`、`lib/turn-tail.js`、`lib/roleplay-recovery.js`：路由候选规划、重试帧与拒答检测、改写与续写策略、回合尾部策略。
+- `lib/webui-mcp-server.js`、`webui/panel.html`、`pi-webui.json`：`pi-codex-webui` 侧栏 MCP App 控制台面板与本地 stdio MCP 桥接服务。
 - `bin/pi-gemini-purge.js`：CLI 入口。
 
-`package.json` 的 `files` 声明包含：`lib/**`、`bin/**`、`scripts/recovery-report.mjs`、`README.md`、`LICENSE`、`NOTICE.md`、`docs/**`（已移除遗留未用的 `lib/web.js`）。
+`package.json` 的 `files` 声明包含：`lib/**`、`bin/**`、`webui/**`、`pi-webui.json`、`scripts/recovery-report.mjs`、`README.md`、`LICENSE`、`NOTICE.md`、`docs/**`（已移除遗留未用的 `lib/web.js`）。
