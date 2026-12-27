@@ -32,44 +32,45 @@ test('webui MCP server: initialize, resources/list and resources/read return val
   assert.ok(html.includes('ui/initialize'));
 });
 
-test('webui MCP server: state update, prompt save/reset, backups and report work on isolated home', () => {
+test('webui MCP server: state update, prompt save/reset, backups and report work on isolated home', async () => {
   const home = tempHome();
   try {
-    const status0 = handleToolCall('purge_status', {}, { home });
+    const status0 = await handleToolCall('purge_status', {}, { home });
     assert.equal(status0.isError, false);
     assert.equal(status0.structuredContent.ok, true);
     assert.equal(status0.structuredContent.state.overlayProfile, 'full');
 
-    const updated = handleToolCall(
+    const updated = await handleToolCall(
       'purge_update_state',
-      { patch: { overlayProfile: 'lite', retryMax: 2, refusalFailover: true } },
+      { patch: { overlayProfile: 'lite', retryMax: 2, refusalFailover: true, autoUpdateCheck: false } },
       { home },
     );
     assert.equal(updated.isError, false);
     assert.equal(updated.structuredContent.state.overlayProfile, 'lite');
     assert.equal(updated.structuredContent.state.retryMax, 2);
     assert.equal(updated.structuredContent.state.refusalFailover, true);
+    assert.equal(updated.structuredContent.state.autoUpdateCheck, false);
 
-    const saved = handleToolCall('purge_prompt_save', { text: '<custom_prompt>hello</custom_prompt>' }, { home });
+    const saved = await handleToolCall('purge_prompt_save', { text: '<custom_prompt>hello</custom_prompt>' }, { home });
     assert.equal(saved.isError, false);
     assert.equal(saved.structuredContent.isDefault, false);
 
-    const got = handleToolCall('purge_prompt_get', {}, { home });
+    const got = await handleToolCall('purge_prompt_get', {}, { home });
     assert.equal(got.structuredContent.text, '<custom_prompt>hello</custom_prompt>');
 
-    const reset = handleToolCall('purge_prompt_save', { reset: true }, { home });
+    const reset = await handleToolCall('purge_prompt_save', { reset: true }, { home });
     assert.equal(reset.isError, false);
     assert.equal(reset.structuredContent.isDefault, true);
 
-    const backups = handleToolCall('purge_backups', {}, { home });
+    const backups = await handleToolCall('purge_backups', {}, { home });
     assert.equal(backups.isError, false);
     assert.ok(backups.structuredContent.count >= 2);
 
-    const report = handleToolCall('purge_report', { days: 7 }, { home });
+    const report = await handleToolCall('purge_report', { days: 7 }, { home });
     assert.equal(report.isError, false);
     assert.equal(report.structuredContent.totalRuns, 0);
 
-    const audit = handleToolCall('purge_audit', { limit: 10 }, { home });
+    const audit = await handleToolCall('purge_audit', { limit: 10 }, { home });
     assert.equal(audit.isError, false);
     assert.ok(audit.structuredContent.entries.length >= 2);
   } finally {
