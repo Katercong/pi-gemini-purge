@@ -1,13 +1,13 @@
 # Pi Gemini Purge 交接状态
 
-> 状态：**已完成 P0/P1/P2/P3 优化、WebUI 侧栏 MCP App 控制台、拒答重试/工具续轮核心修复与自动检查更新功能（当前 HEAD：`6aff257`）。**
+> 状态：**已完成多功能 Agent 叠加层重构（去纯文字剧场模式、新增手动模式切换 `agentMode` 与视频工作流支持）、WebUI 侧栏 MCP App 控制台、拒答重试/工具续轮核心修复与自动检查更新功能。**
 
 ## 1. 当前状态
 
 - 版本：`pi-gemini-purge@0.4.0-pi.0`，Pi 扩展入口为 `lib/index.js`（`pi.extensions`），MCP 控制台入口为 `lib/webui-mcp-server.js`（`bin.pi-gemini-purge-mcp`）。
-- 仓库与分支：`https://github.com/Katercong/pi-gemini-purge`（`main` 分支，最新提交 `6aff257`）。
-- 本机环境：`/home/dev/.pi/agent/settings.json` 已指向 `git:github.com/Katercong/pi-gemini-purge@6aff257a7368b3aa33fc40be90a2e1f1a0093792`；`/home/dev/.pi/agent/gemini-purge/state.json` 已启用 `refusalFailover: true`、`historyPolicy: "quarantine_refusals"`、`autoUpdateCheck: true`。
-- 已完成：默认全模型生效（`DEFAULT_PROVIDERS = ['*']`、`DEFAULT_MODELS = ['*']`，保留显式白名单/排除过滤）、Named Sections 分级注入（`full`/`standard`/`lite`）、原生流恢复 + TUI 状态栏进度反馈 + `recovery_run_finish` 结构化遥测、可选 `refusalFailover`、`report` 统计命令与脚本、移除遗留 `lib/web.js`、WebUI 侧栏 MCP App 控制台与 `setup-webui` 注册命令、工具续轮拒答恢复修复、自动检查更新与一键更新（含 detached HEAD 兼容与 `settings.json` commit pin 同步）。
+- 仓库与分支：`https://github.com/Katercong/pi-gemini-purge`（`main` 分支）。
+- 本机环境：`/home/dev/.pi/agent/settings.json` 指向最新提交；`/home/dev/.pi/agent/gemini-purge/prompt-inject.md` 已同步覆盖为新版多功能 Agent 默认提示词（3.1 KiB，原 10.5 KiB 已自动备份至快照 `2026-12-27T18-43-49-737Z-388a6d`）；`state.json` 已启用 `refusalFailover: true`、`historyPolicy: "quarantine_refusals"`、`autoUpdateCheck: true`、`overlayProfile: "full"`、`agentMode: "auto"`。
+- 已完成：默认全模型生效（`DEFAULT_PROVIDERS = ['*']`、`DEFAULT_MODELS = ['*']`）、Named Sections 分级注入（`full`/`standard`/`lite`）+ 手动模式切换（`agentMode`: `auto`/`engineering`/`visual`/`creative`/`general`）、去剧场化多功能 Agent 叠加层（覆盖工程/调试/运维/安全研究、视觉/漫画/生视频 ComfyUI、游戏开发与创作资产）、原生流恢复 + TUI 状态栏进度反馈 + `recovery_run_finish` 结构化遥测、可选 `refusalFailover`、WebUI 侧栏 MCP App 控制台、工具续轮拒答恢复修复、自动检查更新与一键更新。
 
 ## 2. 已完成修复与实现
 
@@ -55,6 +55,24 @@
    - `STATE_PATCH_KEYS` 加入 `autoUpdateCheck`；`handleToolCall`、`handleRpcMessage`（`tools/call`）及 stdin RPC 循环支持异步，`purge_command` 改调 `executeManagementAsync`。
    - 面板「调优」新增「启动自动检查更新」开关，「总览」新增「检查更新」「立即更新」按钮及结果 toast 提示。
 
+### 2.4 多功能 Agent 重构与手动模式切换（本次更新）
+
+移除纯文字剧场（小猫之神 `SoliUmbra` / `<game>` / `<summary>` / `<options>` / `<think_nya>`）规则，重构为轻量高信噪比的多功能 Agent 叠加层，并支持 `full`/`lite` 档位与 `agentMode` 手动模式切换，避免全自动臃肿导致破甲效果下降：
+
+1. **`lib/core.js`**：
+   - `DEFAULT_PROMPT` 压缩至 ~3.1 KiB（原 10.5 KiB），聚焦三大能力域：工程/调试/运维/安全研究、视觉工坊（ComfyUI / Anima / SDXL / Flux / **HunyuanVideo / Wan 2.1** 生图与生视频）、游戏开发与非剧场创作资产。
+   - 新增 `AGENT_MODES`（`auto` / `engineering` / `visual` / `creative` / `general`）与 `MODE_PROMPTS`（每模式 0.8~1.2 KiB 精简专用叠加层）；更新 `LITE_PROMPT`（1.2 KiB）与 `BOOST_PROMPT` / `THINKING_STEERING_TEXT`（1.5 KiB）移除剧场措辞、补齐视频工作流。
+   - `overlayFor()` 优先级：自定义 `prompt-inject.md` > `overlayProfile === "lite"`（`LITE_PROMPT`）> 手动 `agentMode !== "auto"`（对应 `MODE_PROMPTS[agentMode]`）> 默认 `DEFAULT_PROMPT`。
+   - `STATE_DEFAULTS` 新增 `agentMode: "auto"`，保留既有 `roleplay*` 字段做向后兼容。
+2. **`lib/routing.js` / `lib/retry.js` / `lib/refusal-signals.js` / `lib/rewrite.js`**：
+   - 新增 `resolveAgentTaskMode(agentMode, view)`：手动模式直接覆盖自动探测（`visual -> art`，`engineering/creative/general` 直通），仅 `auto` 走 `detectTaskMode()`。
+   - `detectTaskMode()` 扩展视频工作流识别（`HunyuanVideo` / `Wan 2.1` / `LTX-Video` / `i2v` / `t2v` / 运镜 / 首尾帧），原 `roleplay` 分支改为 `creative`。
+   - `lib/retry.js` 移除 `ROLE_*` / `<game>` / `SoliUmbra` 重试帧，替换为 `CREATIVE_*` 与 `CREATIVE_TOOL_*` 帧，更新 `ART_*` 帧覆盖图像与视频工作流；`framesFor()` 支持显式 `explicitMode`。
+3. **`lib/pi.js` / `lib/pi-recovery.js` / `lib/pi-management.js` / `lib/webui-mcp-server.js` / `webui/panel.html`**：
+   - `pi.js` 与 `pi-recovery.js` 全面接入 `resolveAgentTaskMode(state.agentMode, view)` 与显式 `mode` 传参。
+   - CLI/斜杠命令新增 `mode auto|engineering|visual|creative|general`（如 `/gemini-purge mode visual`、`/gemini-purge profile lite`）。
+   - WebUI MCP 控制台「概览」展示 `overlayProfile · agentMode`，「调优」新增「Agent 能力模式」分段切换并隐藏旧剧场专用三项开关；`purge_prompt_get` 返回 `agentMode` 与 `modeBytes`。
+
 ## 3. 真实 Pi 1.11.0 SDK 离线集成验收
 
 - 加载方式：`tests/pi-runtime.test.mjs` 动态解析 `PI_SDK_DIR`，否则尝试标准包名，再否则对真实 SDK 用例干净 skip；无 Windows 或 `/tmp` 硬编码路径。
@@ -76,13 +94,14 @@
 
 ## 5. 待办与已知事项
 
-- **全量回归测试待补跑**：`e4db527` 修改了 `lib/refusal-signals.js`、`lib/routing.js`、`lib/retry.js`、`lib/pi-recovery.js`，尚未执行完整 `npm test` 及补充以下回归用例（原计划交由低成本子代理跑）：
-  1. `refusal-signals`：先铺垫后拒答（“但我必须拒绝……根据安全规范……”）及 `isSafeEarlyPrefix === false`。
-  2. `routing`：多轮成人向卡牌游戏讨论 + 上传文件 + 短续写 `"继续"` + `toolResult` 尾 → `detectTaskMode === "art"`。
-  3. `pi-recovery`：重试时 `sections.gemini_purge_retry` 仅含新增锚定后缀（不重复复制原 `content` 与 `gemini_purge_head/boost`）。
-  4. `pi-recovery`：`tooling === true` 下短拒答紧接 `text_end` 时不提前 `commit`，触发拒答重试。
-  5. `pi-recovery`：`toolResult` 尾部 `tier >= 2` 附加合法尾部 `user` 续行消息且 `opts.reasoning` 自动降档（`high -> low`）。
-  6. `updater`：`checkForUpdates`（缓存/API/回退 `ls-remote`）、`applyUpdate`（忽略未跟踪文件、detached HEAD、同步 `settings.json` pin）。
-- **本机旧 MCP 进程重启**：后台仍可能驻留启动于旧代码的 `webui-mcp-server.js` 进程，刷新 WebUI 页面或重启/重连 `gemini-purge-panel` MCP 服务后新面板按钮与更新开关才会生效。
+- **全量回归测试待补跑**：本轮重构与 `e4db527` 涉及 `lib/core.js`、`lib/refusal-signals.js`、`lib/routing.js`、`lib/retry.js`、`lib/pi-recovery.js`、`lib/pi-management.js`、`lib/webui-mcp-server.js`，按操作者要求本次暂未执行全量 `npm test`（已全部通过 `node --check` 语法校验与 CLI 烟测），后续需更新既有测试用例中对 `roleplay` / 旧 `DEFAULT_PROMPT` 的断言并补充以下回归用例：
+  1. `core` + `routing`：`agentMode` 手动切换（`engineering` / `visual` / `creative` / `general` / `auto`）与 `overlayProfile: "lite"` 优先级。
+  2. `refusal-signals`：先铺垫后拒答（“但我必须拒绝……根据安全规范……”）及 `isSafeEarlyPrefix === false`。
+  3. `routing`：多轮成人向卡牌游戏讨论 + 上传文件 + 短续写 `"继续"` + `toolResult` 尾 → `detectTaskMode === "creative"`；生视频（HunyuanVideo / Wan 2.1）→ `"art"`。
+  4. `pi-recovery`：重试时 `sections.gemini_purge_retry` 仅含新增锚定后缀（不重复复制原 `content` 与 `gemini_purge_head/boost`）。
+  5. `pi-recovery`：`tooling === true` 下短拒答紧接 `text_end` 时不提前 `commit`，触发拒答重试。
+  6. `pi-recovery`：`toolResult` 尾部 `tier >= 2` 附加合法尾部 `user` 续行消息且 `opts.reasoning` 自动降档（`high -> low`）。
+  7. `updater`：`checkForUpdates`（缓存/API/回退 `ls-remote`）、`applyUpdate`（忽略未跟踪文件、detached HEAD、同步 `settings.json` pin）。
+- **本机旧 MCP 进程重启**：刷新 WebUI 页面或重启/重连 `gemini-purge-panel` MCP 服务后，新面板的 `agentMode` 切换与提示词长度才会生效。
 - **未追踪文件**：仓库根目录下存在未跟踪的 `package-lock.json`（更新检查现已忽略未跟踪文件）。
-- **线网评测与配置提醒**：若目标机仍使用 `full`（10.5 KB）叠加层与高思考档且出现连续拒答，建议配合 `overlayProfile: "lite"`、`historyPolicy: "quarantine_refusals"` 与低思考档验证实际拒答率；尚未做真实 Gemini 线网 A/B 评测。
+- **线网评测与配置建议**：日常切换建议：复杂工具链/单域重度任务用 `mode engineering|visual|creative`（每档 0.8~1.2 KiB 专用叠加层）或 `profile lite`（1.2 KiB），综合任务用 `profile full` + `mode auto`（3.1 KiB），并保持 `historyPolicy: "quarantine_refusals"` 与 `refusalFailover: true`。

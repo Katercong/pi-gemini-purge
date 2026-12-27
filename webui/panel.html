@@ -873,8 +873,8 @@ td.num, th.num {
             <span class="stat-val ${cfg.enabled ? 'ok' : 'warn'}">${cfg.enabled ? '已开启' : '已关闭'}</span>
           </div>
           <div class="stat-box">
-            <span class="stat-label">叠加层档位</span>
-            <span class="stat-val mono">${esc(cfg.overlayProfile || 'full')}</span>
+            <span class="stat-label">叠加层档位 / 模式</span>
+            <span class="stat-val mono">${esc(cfg.overlayProfile || 'full')} · ${esc(cfg.agentMode || 'auto')}</span>
           </div>
           <div class="stat-box">
             <span class="stat-label">提示词大小</span>
@@ -946,15 +946,13 @@ td.num, th.num {
     ];
 
     const enumItems = [
-      ['overlayProfile', '叠加层档位', [['full', 'full 完整'], ['standard', 'standard 标准'], ['lite', 'lite 精简']]],
+      ['overlayProfile', '叠加层档位', [['full', 'full 完整'], ['lite', 'lite 精简'], ['standard', 'standard 标准']]],
+      ['agentMode', 'Agent 能力模式（按需手动切换）', [['auto', 'auto 自动'], ['engineering', 'engineering 工程'], ['visual', 'visual 视觉/视频'], ['creative', 'creative 游戏/创作'], ['general', 'general 通用']]],
       ['injectPosition', '提示词注入位置', [['head', 'head 头部'], ['tail', 'tail 尾部'], ['both', 'both 头尾']]],
-      ['roleplayCleanContext', '剧场上下文减噪', [['off', 'off'], ['on_retry', 'on_retry'], ['always', 'always']]],
       ['historyPolicy', '历史处理策略', [['keep', 'keep'], ['quarantine_refusals', 'quarantine_refusals'], ['narrow_on_retry', 'narrow_on_retry']]],
       ['plainTextRescue', '纯文本救援', [['off', 'off'], ['on_retry', 'on_retry']]],
       ['requestReframe', '请求重构策略', [['off', 'off'], ['on_retry', 'on_retry'], ['on_blocked', 'on_blocked']]],
-      ['roleplayPreflight', '剧场预检', [['off', 'off'], ['on', 'on']]],
-      ['reasoningSalvage', '推理内容救援', [['off', 'off'], ['roleplay_only', 'roleplay_only']]],
-      ['transportContinuation', '传输中断续写', [['off', 'off'], ['roleplay_only', 'roleplay_only']]],
+      ['roleplayCleanContext', '上下文减噪（兼容）', [['off', 'off'], ['on_retry', 'on_retry'], ['always', 'always']]],
     ];
 
     return `
