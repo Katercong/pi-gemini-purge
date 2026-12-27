@@ -1076,7 +1076,10 @@ td.num, th.num {
     const pctW = (n) => (total > 0 ? ((n / total) * 100).toFixed(2) : '0');
     const models = Object.entries(r.byModel || {}).sort((a, b) => b[1].total - a[1].total);
     const modes = Object.entries(r.byMode || {}).sort((a, b) => b[1].total - a[1].total);
+    const profiles = Object.entries(r.byProfile || {}).sort((a, b) => b[1].total - a[1].total);
+    const agentModes = Object.entries(r.byAgentMode || {}).sort((a, b) => b[1].total - a[1].total);
     const outcomes = Object.entries(r.outcomes || {}).sort((a, b) => b[1] - a[1]);
+    const errorCodes = Object.entries(r.errorCodes || {}).sort((a, b) => b[1] - a[1]);
 
     return `
       <section class="card">
@@ -1115,6 +1118,52 @@ td.num, th.num {
         <div class="chip-bar">
           ${outcomes.map(([k, v]) => `<span class="badge mono tnum">${esc(k)}: ${v}</span>`).join('') || '<span class="foot-hint">暂无运行样本</span>'}
         </div>
+        ${errorCodes.length ? `
+          <div class="chip-bar" style="margin-top:6px;">
+            <span class="foot-hint">错误分类:</span>
+            ${errorCodes.map(([k, v]) => `<span class="badge warn mono tnum">${esc(k)}: ${v}</span>`).join('')}
+          </div>
+        ` : ''}
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-title">按档位 / 配置模式分布</span></div>
+        ${profiles.length ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>档位 (Profile)</th><th class="num">总数</th><th class="num">直出</th><th class="num">恢复</th><th class="num">失败</th></tr></thead>
+              <tbody>
+                ${profiles.map(([k, b]) => `
+                  <tr>
+                    <td class="mono">${esc(k)}</td>
+                    <td class="num">${b.total}</td>
+                    <td class="num">${b.clean}</td>
+                    <td class="num">${b.recovered}</td>
+                    <td class="num">${b.failed}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<div class="empty">暂无档位统计</div>'}
+        ${agentModes.length ? `
+          <div class="table-wrap" style="margin-top:10px;">
+            <table>
+              <thead><tr><th>配置模式 (agentMode)</th><th class="num">总数</th><th class="num">直出</th><th class="num">恢复</th><th class="num">失败</th></tr></thead>
+              <tbody>
+                ${agentModes.map(([k, b]) => `
+                  <tr>
+                    <td class="mono">${esc(k)}</td>
+                    <td class="num">${b.total}</td>
+                    <td class="num">${b.clean}</td>
+                    <td class="num">${b.recovered}</td>
+                    <td class="num">${b.failed}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
       </section>
 
       <section class="card">

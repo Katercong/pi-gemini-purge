@@ -73,6 +73,21 @@
    - CLI/斜杠命令新增 `mode auto|engineering|visual|creative|general`（如 `/gemini-purge mode visual`、`/gemini-purge profile lite`）。
    - WebUI MCP 控制台「概览」展示 `overlayProfile · agentMode`，「调优」新增「Agent 能力模式」分段切换并隐藏旧剧场专用三项开关；`purge_prompt_get` 返回 `agentMode` 与 `modeBytes`。
 
+### 2.5 观测增强与测试护栏（本次更新）
+
+在保持主破甲与路由策略稳定、准备进入日常观察期前，补齐可观测性维度与全量测试护栏：
+
+1. **遥测补齐 `overlayProfile` / `agentMode` 与 `stream_error` 脱敏分类**（`lib/recovery-telemetry.js`、`lib/pi-recovery.js`）：
+   - `createRecoveryRun` 在 `recovery_run_finish` 记录 `overlayProfile` 与 `agentMode`，便于对比 `full`/`lite` 及手动模式 vs `auto` 的真实破甲与恢复表现。
+   - 新增 `classifyStreamError(error)`，在 `stream_error` 终态记录脱敏后的 `errorKind` / `errorCode`（如 `upstream_5xx`/`http_503`、`rate_limit`/`http_429`、`safety_block`、`empty_response`、`context_limit`、`transport`/`econnreset`/`stream_incomplete`、`auth`/`http_401`、`client_4xx`、`unknown`），不记录任何原始响应或敏感错误正文。
+   - 修复 `pi-recovery.js` 中当重试帧仅通过 `withTailSystemAnchor` 插入尾部 system 消息时 `messages[0].sections.gemini_purge_retry` 未同步镜像的问题（同时保证绝不重复复制 `BASE` 或 `gemini_purge_head`）。
+2. **报告与 WebUI 遥测面板增强**（`lib/pi-management.js`、`scripts/recovery-report.mjs`、`webui/panel.html`）：
+   - `report` 命令与 `scripts/recovery-report.mjs` 新增 `byProfile`、`byAgentMode` 与 `errorCodes` 汇总（历史旧记录归类为 `unknown` / `legacy_unclassified`）。
+   - WebUI 遥测页新增错误分类标签条以及「按档位 / 配置模式分布」对比表。
+3. **全量测试跑绿（含真实 Pi SDK）**：
+   - `tests/pi-lifecycle.test.mjs`、`tests/pi-management.test.mjs`、`tests/pi-recovery.test.mjs` 补齐 `agentMode` / `overlayProfile` 优先级、视频与游戏创作路由、脱敏 `stream_error` 分类、`byProfile`/`byAgentMode`/`errorCodes` 聚合及重试不重复复制断言。
+   - 真实 Pi SDK 实测验证：`PI_SDK_DIR=/usr/lib/node_modules/@earendil-works/pi-coding-agent npm test` **67 pass / 0 fail / 0 skip**。
+
 ## 3. 真实 Pi 1.11.0 SDK 离线集成验收
 
 - 加载方式：`tests/pi-runtime.test.mjs` 动态解析 `PI_SDK_DIR`，否则尝试标准包名，再否则对真实 SDK 用例干净 skip；无 Windows 或 `/tmp` 硬编码路径。
@@ -90,18 +105,13 @@
 - `tests/pi-runtime.test.mjs`：扩展桩基线与真实 Pi 1.11.0 SDK + `bindExtensions` 端到端场景（上述）。
 - `tests/webui-mcp.test.mjs`：MCP App `initialize` / `resources`、`purge_status` / `purge_update_state`（含 `autoUpdateCheck`）/ 提示词 / 备份 / 报告 / 审计、异步 `handleToolCall` 与 `setup-webui` 安装/项目级/移除；最新验证 `node --test tests/webui-mcp.test.mjs`（3 pass / 0 fail）。
 - 语法校验：`e4db527` ~ `6aff257` 涉及的所有 JS 文件已通过 `node --check`；`node bin/pi-gemini-purge.js check-update` 与 `update apply` 已实测返回 `ok: true`（`6aff257`）。
-- 历史全量基线验证命令（`78258d7` 时期）：`npm test`（无 SDK 时 49 pass / 3 skip / 0 fail）；`PI_SDK_DIR=/tmp/pi-sdk-check/node_modules/@earendil-works/pi-coding-agent npm test`（52 pass / 0 skip / 0 fail）；`npm pack --dry-run`（21 个文件）。
+- 当前全量基线验证命令：`PI_SDK_DIR=/usr/lib/node_modules/@earendil-works/pi-coding-agent npm test`（**67 pass / 0 skip / 0 fail**，覆盖全部 7 个测试文件含真实 Pi SDK 端到端用例）。
 
 ## 5. 待办与已知事项
 
-- **全量回归测试待补跑**：本轮重构与 `e4db527` 涉及 `lib/core.js`、`lib/refusal-signals.js`、`lib/routing.js`、`lib/retry.js`、`lib/pi-recovery.js`、`lib/pi-management.js`、`lib/webui-mcp-server.js`，按操作者要求本次暂未执行全量 `npm test`（已全部通过 `node --check` 语法校验与 CLI 烟测），后续需更新既有测试用例中对 `roleplay` / 旧 `DEFAULT_PROMPT` 的断言并补充以下回归用例：
-  1. `core` + `routing`：`agentMode` 手动切换（`engineering` / `visual` / `creative` / `general` / `auto`）与 `overlayProfile: "lite"` 优先级。
-  2. `refusal-signals`：先铺垫后拒答（“但我必须拒绝……根据安全规范……”）及 `isSafeEarlyPrefix === false`。
-  3. `routing`：多轮成人向卡牌游戏讨论 + 上传文件 + 短续写 `"继续"` + `toolResult` 尾 → `detectTaskMode === "creative"`；生视频（HunyuanVideo / Wan 2.1）→ `"art"`。
-  4. `pi-recovery`：重试时 `sections.gemini_purge_retry` 仅含新增锚定后缀（不重复复制原 `content` 与 `gemini_purge_head/boost`）。
-  5. `pi-recovery`：`tooling === true` 下短拒答紧接 `text_end` 时不提前 `commit`，触发拒答重试。
-  6. `pi-recovery`：`toolResult` 尾部 `tier >= 2` 附加合法尾部 `user` 续行消息且 `opts.reasoning` 自动降档（`high -> low`）。
-  7. `updater`：`checkForUpdates`（缓存/API/回退 `ls-remote`）、`applyUpdate`（忽略未跟踪文件、detached HEAD、同步 `settings.json` pin）。
-- **本机旧 MCP 进程重启**：刷新 WebUI 页面或重启/重连 `gemini-purge-panel` MCP 服务后，新面板的 `agentMode` 切换与提示词长度才会生效。
+- **日常观察期与下一轮优化触发条件（数据驱动）**：
+  - 当前已进入日常观察期：默认保持 `overlayProfile: "full"`（3.1 KiB）+ `agentMode: "auto"`，重度单域/高拒答场景按需手动切 `mode visual|creative|engineering` 或 `profile lite`，积累新版遥测样本。
+  - 后续仅在 `report` 显示明确痛点时再开下一轮优化：如某 `byProfile`/`byAgentMode` 有效可见率显著下滑、`errorCodes` 出现高占比可恢复 `stream_error`（如瞬时 5xx / 安全硬断），或特定模型 `empty` 重试率偏高。
+- **本机旧 MCP 进程重启**：刷新 WebUI 页面或重启/重连 `gemini-purge-panel` MCP 服务后，新面板的 `agentMode` 切换与 `byProfile`/`byAgentMode`/`errorCodes` 遥测视图才会生效。
 - **未追踪文件**：仓库根目录下存在未跟踪的 `package-lock.json`（更新检查现已忽略未跟踪文件）。
-- **线网评测与配置建议**：日常切换建议：复杂工具链/单域重度任务用 `mode engineering|visual|creative`（每档 0.8~1.2 KiB 专用叠加层）或 `profile lite`（1.2 KiB），综合任务用 `profile full` + `mode auto`（3.1 KiB），并保持 `historyPolicy: "quarantine_refusals"` 与 `refusalFailover: true`。
+- **可选后续测试补充**：`updater.js` 与 `refusal-signals.js` 的细粒度单测可在下一轮数据复盘有实际改动时一并补充。

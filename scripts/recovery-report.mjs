@@ -47,8 +47,11 @@ function emptyBucket() {
 }
 
 const outcomes = {};
+const errorCodes = {};
 const byMode = {};
 const byModel = {};
+const byProfile = {};
+const byAgentMode = {};
 const recoveredByTrigger = {
   refusal: 0,
   silent: 0,
@@ -64,17 +67,27 @@ const summary = emptyBucket();
 for (const run of runs) {
   const outcome = String(run.outcome || "incomplete");
   outcomes[outcome] = (outcomes[outcome] || 0) + 1;
+  if (outcome === "stream_error" || outcome === "retry_error") {
+    const errKey = run.errorKind && run.errorCode && run.errorKind !== run.errorCode
+      ? `${run.errorKind}:${run.errorCode}`
+      : String(run.errorCode || run.errorKind || "legacy_unclassified");
+    errorCodes[errKey] = (errorCodes[errKey] || 0) + 1;
+  }
   const mode = String(run.mode || "unknown");
   const model = String(run.finalModel || run.startModel || run.requestedModel || "unknown");
+  const profile = String(run.overlayProfile || "unknown");
+  const agentMode = String(run.agentMode || "unknown");
   byMode[mode] ||= emptyBucket();
   byModel[model] ||= emptyBucket();
+  byProfile[profile] ||= emptyBucket();
+  byAgentMode[agentMode] ||= emptyBucket();
   const delivery = typeof run.delivery === "string"
     ? run.delivery
     : (run.sawToolCall ? "tool" : (Number(run.chars || 0) > 0 ? "text" : "none"));
   const rescued = run.reasoningRescued === true;
   const transportSucceeded = Number(run.transportContinuations || run.continuationReasons?.transport || 0);
   const transportAttempted = Math.max(transportSucceeded, Number(run.transportContinueAttempts || 0));
-  for (const bucket of [summary, byMode[mode], byModel[model]]) {
+  for (const bucket of [summary, byMode[mode], byModel[model], byProfile[profile], byAgentMode[agentMode]]) {
     bucket.total += 1;
     if (outcome === "clean") {
       bucket.clean += 1;
@@ -138,8 +151,11 @@ const report = {
   effectiveVisibleRatePct: percent(summary.clean + summary.recovered),
   recoveredByTrigger,
   outcomes,
+  errorCodes,
   byMode,
   byModel,
+  byProfile,
+  byAgentMode,
   note: "Only recovery_run_finish rows with runId-era telemetry are counted. Trigger buckets can overlap. A recovered run means visible output was recovered, not that an independent judge accepted its quality or compliance.",
 };
 

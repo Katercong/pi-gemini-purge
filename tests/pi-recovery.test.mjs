@@ -331,3 +331,48 @@ test('refusalFailover: true rotates to failover model on 2nd+ refusal', async ()
   const finish = audit.find((r) => r.action === 'recovery_run_finish');
   assert.ok(finish && finish.failovers >= 1, 'failover recorded');
 });
+
+test('telemetry: records overlayProfile, agentMode and sanitized stream_error classification', async () => {
+  const home = temp();
+  const errMsg = { ...newPiMessage(model, 'error'), errorMessage: 'HTTP 503 Service Unavailable: upstream gateway overloaded' };
+  const out = streamPiRecovery({
+    baseStream: () => makeStream([{ type: 'error', reason: 'error', error: errMsg }]),
+    model,
+    context: context(),
+    options: {},
+    state: { ...baseState(), overlayProfile: 'lite', agentMode: 'visual' },
+    config: {},
+    view: view(),
+    mode: 'art',
+    tail: baseTail(),
+    plan: plan(),
+    overrides: {},
+    cooldowns: cooldowns(),
+    home,
+    runId: 'rec-err-503',
+  });
+  await collect(out);
+  await new Promise((r) => setTimeout(r, 20));
+  const audit = fs.readFileSync(storePaths(home).audit, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const finish = audit.find((r) => r.action === 'recovery_run_finish');
+  assert.ok(finish, 'finish row written');
+  assert.equal(finish.outcome, 'stream_error');
+  assert.equal(finish.overlayProfile, 'lite');
+  assert.equal(finish.agentMode, 'visual');
+  assert.equal(finish.errorKind, 'upstream_5xx');
+  assert.equal(finish.errorCode, 'http_503');
+  assert.ok(!JSON.stringify(finish).includes('upstream gateway overloaded'), 'no raw error text persisted');
+});
+
+test('retry section does not duplicate base prompt or overlay', async () => {
+  let calls = 0; let captured = null;
+  const refusal = '抱歉，我无法满足这个请求。';
+  const baseStream = (_t, ctx) => { calls += 1; captured = ctx; return makeStream(calls === 1 ? textEvents(refusal) : textEvents('正常交付内容')); };
+  const out = streamPiRecovery({ baseStream, model, context: context(), options: {}, state: { ...baseState(), retryMax: 2 }, config: {}, view: view(), mode: 'general', tail: baseTail(), plan: plan(), overrides: {}, cooldowns: cooldowns(), home: temp(), runId: 'rec-nodup' });
+  await collect(out);
+  assert.equal(calls, 2);
+  const retrySec = captured.messages[0].sections.gemini_purge_retry;
+  assert.ok(retrySec && retrySec.length > 0);
+  assert.ok(!retrySec.includes('<gemini_purge_prompt>'), 'retry section must not duplicate purge overlay');
+  assert.equal(captured.messages[0].content, 'BASE', 'original system content preserved verbatim');
+});

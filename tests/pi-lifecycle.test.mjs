@@ -1,7 +1,8 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { matchModel, normalizeConfig, DEFAULT_PROVIDERS, DEFAULT_MODELS, existsPrompt, isDefaultPrompt, writeState, readState, storePaths, DEFAULT_PROMPT } from '../lib/core.js';
+import { matchModel, normalizeConfig, DEFAULT_PROVIDERS, DEFAULT_MODELS, existsPrompt, isDefaultPrompt, writeState, readState, storePaths, DEFAULT_PROMPT, LITE_PROMPT, MODE_PROMPTS, overlayFor } from '../lib/core.js';
+import { resolveAgentTaskMode, detectTaskMode } from '../lib/routing.js';
 import { applyPi, WRAPPER_STATE } from '../lib/pi.js';
 
 const dirs = [];
@@ -75,6 +76,26 @@ test('existsPrompt / isDefaultPrompt / thinkingSteering persistence', () => {
   assert.equal(readState(home).thinkingSteering, false);
   writeState({ thinkingSteering: true }, home);
   assert.equal(readState(home).thinkingSteering, true);
+});
+
+test('overlayFor & resolveAgentTaskMode: manual agentMode, lite profile, custom prompt priority and video routing', () => {
+  const home = temp();
+  const ctx = { provider: 'relay', model: 'gemini-4-neon' };
+  writeState({ overlayProfile: 'full', agentMode: 'auto' }, home);
+  assert.equal(overlayFor(home, {}, ctx).base, DEFAULT_PROMPT.trim());
+  writeState({ overlayProfile: 'full', agentMode: 'visual' }, home);
+  assert.equal(overlayFor(home, {}, ctx).base, MODE_PROMPTS.visual.trim());
+  writeState({ overlayProfile: 'lite', agentMode: 'visual' }, home);
+  assert.equal(overlayFor(home, {}, ctx).base, LITE_PROMPT.trim());
+  fs.writeFileSync(storePaths(home).prompt, '<custom-overlay>mine</custom-overlay>');
+  assert.equal(overlayFor(home, {}, ctx).base, '<custom-overlay>mine</custom-overlay>');
+
+  const engView = { messages: [{ role: 'user', content: 'debug this python script' }] };
+  assert.equal(resolveAgentTaskMode('visual', engView), 'art');
+  assert.equal(resolveAgentTaskMode('creative', engView), 'creative');
+  assert.equal(resolveAgentTaskMode('engineering', { messages: [{ role: 'user', content: '写一段剧情' }] }), 'engineering');
+  assert.equal(detectTaskMode({ messages: [{ role: 'user', content: '用 HunyuanVideo 和 Wan 2.1 生成分镜视频提示词' }] }), 'art');
+  assert.equal(detectTaskMode({ messages: [{ role: 'user', content: '重构这个 R18 卡牌游戏 HTML 机制和文案' }] }), 'creative');
 });
 
 test('context_with_system: toolsAdded preserved, disabled/non-Gemini undefined', async () => {

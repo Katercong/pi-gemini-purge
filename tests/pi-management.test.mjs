@@ -317,6 +317,20 @@ test('profile full|standard|lite validation and persistence', () => {
   assert.match(run(home, ['help']).usage, /profile full\|standard\|lite/);
 });
 
+test('mode auto|engineering|visual|creative|general validation and persistence', () => {
+  const home = temp();
+  assert.equal(run(home, ['mode']).agentMode, 'auto');
+  for (const value of ['engineering', 'visual', 'creative', 'general', 'auto']) {
+    const res = run(home, ['mode', value]);
+    assert.equal(res.ok, true);
+    assert.equal(res.agentMode, value);
+    assert.equal(readState(home).agentMode, value);
+  }
+  expectStatus(() => run(home, ['mode', 'roleplay']));
+  assert.equal(cli(home, ['mode', 'visual']).json.agentMode, 'visual');
+  assert.match(run(home, ['help']).usage, /mode auto\|engineering\|visual\|creative\|general/);
+});
+
 test('refusal-failover on|off default false and persistence', () => {
   const home = temp();
   assert.equal(run(home, ['refusal-failover']).refusalFailover, false);
@@ -337,13 +351,14 @@ test('report aggregates recovery_run_finish rows and --days filters', () => {
   const day = 86400000;
   const row = (at, runId, outcome, mode, model, extra = {}) => JSON.stringify({ at, action: 'recovery_run_finish', runId, outcome, mode, finalModel: model, ...extra });
   const lines = [
-    row(new Date(now - 2 * 3600e3).toISOString(), 'rec-1', 'clean', 'general', 'gemini-4-neon', { delivery: 'text', chars: 20 }),
-    row(new Date(now - 1 * 3600e3).toISOString(), 'rec-2', 'recovered', 'general', 'gemini-4-neon', { delivery: 'text', chars: 50, retries: 1 }),
-    row(new Date(now - 30 * 60e3).toISOString(), 'rec-3', 'clean', 'roleplay', 'deepseek-chat', { delivery: 'tool', sawToolCall: true }),
-    row(new Date(now - 20 * 60e3).toISOString(), 'rec-4', 'refused', 'general', 'gemini-4-neon', { delivery: 'none' }),
+    row(new Date(now - 2 * 3600e3).toISOString(), 'rec-1', 'clean', 'general', 'gemini-4-neon', { delivery: 'text', chars: 20, overlayProfile: 'full', agentMode: 'auto' }),
+    row(new Date(now - 1 * 3600e3).toISOString(), 'rec-2', 'recovered', 'general', 'gemini-4-neon', { delivery: 'text', chars: 50, retries: 1, overlayProfile: 'lite', agentMode: 'visual' }),
+    row(new Date(now - 30 * 60e3).toISOString(), 'rec-3', 'clean', 'roleplay', 'deepseek-chat', { delivery: 'tool', sawToolCall: true, overlayProfile: 'full', agentMode: 'auto' }),
+    row(new Date(now - 20 * 60e3).toISOString(), 'rec-4', 'refused', 'general', 'gemini-4-neon', { delivery: 'none', overlayProfile: 'lite', agentMode: 'visual' }),
+    row(new Date(now - 15 * 60e3).toISOString(), 'rec-err', 'stream_error', 'art', 'gemini-helium', { delivery: 'none', overlayProfile: 'full', agentMode: 'visual', errorKind: 'upstream_5xx', errorCode: 'http_503' }),
     row(new Date(now - 10 * 60e3).toISOString(), 'rec-5', 'aborted', 'general', 'deepseek-chat', {}),
     row(new Date(now - 5 * 60e3).toISOString(), 'rec-6', 'cancelled', 'roleplay', 'deepseek-chat', {}),
-    row(new Date(now - 10 * day).toISOString(), 'rec-old', 'clean', 'general', 'gemini-4-neon', { delivery: 'text', chars: 5 }),
+    row(new Date(now - 10 * day).toISOString(), 'rec-old', 'clean', 'general', 'gemini-4-neon', { delivery: 'text', chars: 5, overlayProfile: 'full', agentMode: 'auto' }),
     JSON.stringify({ at: new Date(now - 60e3).toISOString(), action: 'recovery_run_finish', outcome: 'clean' }),
     JSON.stringify({ at: new Date(now - 60e3).toISOString(), action: 'tuning_setting', boost: false }),
   ];
@@ -352,16 +367,21 @@ test('report aggregates recovery_run_finish rows and --days filters', () => {
   const all = run(home, ['report']);
   assert.equal(all.ok, true);
   assert.equal(all.days, 'all');
-  assert.equal(all.totalRuns, 7);
+  assert.equal(all.totalRuns, 8);
   assert.equal(all.clean, 3);
   assert.equal(all.recovered, 1);
-  assert.equal(all.failed, 1);
+  assert.equal(all.failed, 2);
   assert.equal(all.aborted, 1);
   assert.equal(all.cancelled, 1);
-  assert.equal(all.cleanRatePct, Number(((3 / 7) * 100).toFixed(1)));
-  assert.equal(all.recoveryRatePct, Number(((1 / 7) * 100).toFixed(1)));
-  assert.equal(all.effectiveVisibleRatePct, Number(((4 / 7) * 100).toFixed(1)));
-  assert.deepEqual(all.outcomes, { clean: 3, recovered: 1, refused: 1, aborted: 1, cancelled: 1 });
+  assert.equal(all.cleanRatePct, Number(((3 / 8) * 100).toFixed(1)));
+  assert.equal(all.recoveryRatePct, Number(((1 / 8) * 100).toFixed(1)));
+  assert.equal(all.effectiveVisibleRatePct, Number(((4 / 8) * 100).toFixed(1)));
+  assert.deepEqual(all.outcomes, { clean: 3, recovered: 1, refused: 1, stream_error: 1, aborted: 1, cancelled: 1 });
+  assert.deepEqual(all.errorCodes, { 'upstream_5xx:http_503': 1 });
+  assert.equal(all.byProfile.full.total, 4);
+  assert.equal(all.byProfile.lite.total, 2);
+  assert.equal(all.byAgentMode.visual.total, 3);
+  assert.equal(all.byAgentMode.auto.total, 3);
   assert.equal(all.byModel['gemini-4-neon'].total, 4);
   assert.equal(all.byModel['gemini-4-neon'].clean, 2);
   assert.equal(all.byModel['deepseek-chat'].total, 3);
@@ -371,17 +391,17 @@ test('report aggregates recovery_run_finish rows and --days filters', () => {
   const week = run(home, ['report', '--days', '7']);
   assert.equal(week.ok, true);
   assert.equal(week.days, 7);
-  assert.equal(week.totalRuns, 6);
+  assert.equal(week.totalRuns, 7);
   assert.equal(week.clean, 2);
   assert.equal(week.recovered, 1);
-  assert.equal(week.failed, 1);
+  assert.equal(week.failed, 2);
   assert.equal(week.aborted, 1);
   assert.equal(week.cancelled, 1);
-  assert.equal(week.cleanRatePct, Number(((2 / 6) * 100).toFixed(1)));
-  assert.equal(week.effectiveVisibleRatePct, Number(((3 / 6) * 100).toFixed(1)));
+  assert.equal(week.cleanRatePct, Number(((2 / 7) * 100).toFixed(1)));
+  assert.equal(week.effectiveVisibleRatePct, Number(((3 / 7) * 100).toFixed(1)));
   assert.equal(week.byModel['gemini-4-neon'].total, 3);
   assert.equal(week.byModel['deepseek-chat'].total, 3);
-  assert.equal(cli(home, ['report', '--days=7']).json.totalRuns, 6);
+  assert.equal(cli(home, ['report', '--days=7']).json.totalRuns, 7);
   expectStatus(() => run(home, ['report', '--days', '0']));
   expectStatus(() => run(home, ['report', '--days', '3651']));
   expectStatus(() => run(home, ['report', '--days', 'abc']));
